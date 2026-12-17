@@ -1,0 +1,169 @@
+from typing import Dict, List, Literal, Optional
+from pydantic import BaseModel, Field
+
+
+class AnalyzeRequest(BaseModel):
+    url: str
+    clip_length_pref: Literal["60s", "auto", "short", "medium", "long"] = "60s"
+    max_clips: int = Field(default=5, ge=1, le=10)
+    clip_order: Literal["virality", "chronological", "sequential", "heatmap"] = "virality"
+    ai_provider: Literal["auto", "gemini", "openai", "heuristic"] = "auto"
+    api_key: Optional[str] = None
+    topic_filter: Optional[str] = None
+
+
+class WordTimestamp(BaseModel):
+    word: str
+    start: float
+    end: float
+
+
+class TranscriptSegment(BaseModel):
+    start: float
+    end: float
+    text: str
+    secondary_text: Optional[str] = None
+    words: List[WordTimestamp] = Field(default_factory=list)
+
+
+class ViralityBreakdown(BaseModel):
+    hook: int
+    flow: int
+    engagement: int
+    trend: int
+
+
+class SocialKit(BaseModel):
+    title_options: List[str] = Field(default_factory=list)
+    description: str = ""
+    hashtags: List[str] = Field(default_factory=list)
+    pinned_comment: str = ""
+
+
+class HeatmapPoint(BaseModel):
+    start_time: float
+    end_time: float
+    value: float
+
+
+class ClipCandidate(BaseModel):
+    id: str
+    title: str
+    hook_line: str
+    start: float
+    end: float
+    duration: float
+    virality_score: int
+    breakdown: ViralityBreakdown
+    reason: str
+    tags: List[str] = Field(default_factory=list)
+    transcript: List[TranscriptSegment] = Field(default_factory=list)
+    heatmap_peak: float = 0.0
+    social_kit: SocialKit = Field(default_factory=SocialKit)
+
+
+class AnalyzeResponse(BaseModel):
+    video_id: str
+    youtube_url: str
+    title: str
+    channel: str
+    duration: float
+    thumbnail: str
+    license: str = "Standard YouTube License"
+    is_creative_commons: bool = False
+    source_language: str = "en"
+    available_languages: List[Dict[str, str]] = Field(default_factory=list)
+    analysis_mode: str
+    has_transcript: bool
+    has_heatmap: bool
+    heatmap: List[HeatmapPoint] = Field(default_factory=list)
+    clips: List[ClipCandidate] = Field(default_factory=list)
+    notice: Optional[str] = None
+
+
+class TranslateCaptionsRequest(BaseModel):
+    target_lang: str
+    bilingual: bool = False
+    segments: List[TranscriptSegment]
+    ai_provider: Literal["auto", "gemini", "openai", "heuristic"] = "auto"
+    api_key: Optional[str] = None
+
+
+class TranslateCaptionsResponse(BaseModel):
+    target_lang: str
+    bilingual: bool
+    segments: List[TranscriptSegment]
+
+
+class CaptionStyle(BaseModel):
+    preset: Literal[
+        "opus_classic",
+        "hormozi_pop",
+        "minimal_clean",
+        "neon_cyber",
+        "mrbeast_impact",
+        "none",
+    ] = "opus_classic"
+    language: str = "en"
+    bilingual: bool = False
+    position: Literal["bottom", "center", "top"] = "bottom"
+    font_size: int = Field(default=62, ge=28, le=110)
+    primary_color: str = "#FFFFFF"
+    highlight_color: str = "#22C55E"
+    power_word_color: str = "#FACC15"
+    power_word_highlight: bool = True
+    uppercase: bool = True
+    words_per_line: int = Field(default=3, ge=1, le=6)
+    show_hook_banner: bool = False
+    hook_banner_text: Optional[str] = None
+    watermark_text: Optional[str] = None
+    credit_text: Optional[str] = None
+
+
+class RenderRequest(BaseModel):
+    video_id: str
+    youtube_url: str
+    clip_id: str
+    title: str = "viral_short"
+    start: float
+    end: float
+    layout: Literal["crop_9_16", "blur_fit"] = "crop_9_16"
+    crop_x_offset: float = Field(default=0.5, ge=0.0, le=1.0)
+    retention_bar: Literal["none", "top", "bottom"] = "top"
+    hook_zoom: bool = True
+    loudnorm: bool = True
+    color_polish: bool = True
+    enhance_look: Literal["vivid_creator", "warm_cinema", "crisp_clean", "original"] = "vivid_creator"
+    hd_sharpen: bool = True
+    motion_pulse: bool = True
+    studio_audio: bool = True
+    mirror_video: bool = False
+    pacing_speed: float = Field(default=1.0, ge=0.95, le=1.15)
+    voice_clarity: bool = False
+    commentary_audio_id: Optional[str] = None
+    original_audio_duck: float = Field(default=0.3, ge=0.0, le=1.0)
+    caption_style: CaptionStyle = Field(default_factory=CaptionStyle)
+    transcript: List[TranscriptSegment] = Field(default_factory=list)
+
+
+class BatchRenderRequest(BaseModel):
+    clips: List[RenderRequest]
+
+
+class PreviewRequest(BaseModel):
+    video_id: str
+    youtube_url: str
+    start: float
+    end: float
+
+
+class JobStatusResponse(BaseModel):
+    job_id: str
+    clip_id: Optional[str] = None
+    title: Optional[str] = None
+    status: Literal["queued", "downloading", "rendering", "completed", "failed"]
+    progress: int
+    message: str
+    output_url: Optional[str] = None
+    filename: Optional[str] = None
+    error: Optional[str] = None

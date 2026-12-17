@@ -1,0 +1,21 @@
+# Python & Virtual Environment
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Downloaded binaries & media cache
+backend/bin/
+backend/cache/
+*.mp4
+*.webm
+*.wav
+*.mp3
+*.ass
+
+# Environment & OS files
+.env
+.DS_Store
+Thumbs.db

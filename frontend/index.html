@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShortCraft — Turn YouTube Videos into Ready-to-Share Shorts</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23f97316'><circle cx='12' cy='12' r='10'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=Anton&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Navbar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="6" cy="6" r="3"></circle>
+            <circle cx="6" cy="18" r="3"></circle>
+            <line x1="20" y1="4" x2="8.12" y2="15.88"></line>
+            <line x1="14.47" y1="14.48" x2="20" y2="20"></line>
+            <line x1="8.12" y1="8.12" x2="12" y2="12"></line>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-name">ShortCraft</span>
+          <span class="brand-tag">Creator Studio for Vertical Shorts</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="engineStatusPill">
+          <span class="dot"></span>
+          <span>Studio ready</span>
+        </div>
+        <button class="btn btn-ghost" id="openSettingsBtn" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          Preferences
+        </button>
+      </div>
+    </header>
+
+    <!-- Friendly Ingestion Bar -->
+    <section class="hero-bar" id="heroBar">
+      <div class="hero-copy">
+        <h1>Paste a YouTube link to craft engaging Shorts.</h1>
+        <p>We find the strongest moments, reframe them for vertical screens, translate captions into 19 languages, and help you credit &amp; transform clips thoughtfully.</p>
+      </div>
+
+      <form class="ingest-form" id="analyzeForm">
+        <div class="url-row">
+          <div class="url-input-wrap">
+            <svg class="url-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+            </svg>
+            <input
+              type="text"
+              id="youtubeUrlInput"
+              placeholder="Paste any YouTube link (watch, shorts, live, youtu.be, or video ID)"
+              required
+            />
+          </div>
+          <button class="btn btn-primary btn-lg" id="analyzeBtn" type="submit">
+            <span class="btn-label">Find Best Moments</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+              <path d="M5 12h14"></path>
+              <path d="m12 5 7 7-7 7"></path>
+            </svg>
+          </button>
+        </div>
+
+        <div class="ingest-options">
+          <label class="opt-field">
+            <span>Target Length</span>
+            <select id="lengthPref">
+              <option value="60s" selected>60s Short (50s–60s)</option>
+              <option value="auto">Balanced (22s–59s)</option>
+              <option value="short">Quick Hook (Under 30s)</option>
+              <option value="medium">Story Arc (30s–45s)</option>
+              <option value="long">Deep Dive (45s–60s)</option>
+            </select>
+          </label>
+
+          <label class="opt-field">
+            <span>How Many Clips</span>
+            <select id="maxClips">
+              <option value="3">3 Clips</option>
+              <option value="5" selected>5 Clips</option>
+              <option value="8">8 Clips</option>
+              <option value="10">10 Clips</option>
+            </select>
+          </label>
+
+          <label class="opt-field">
+            <span>Divide &amp; Order</span>
+            <select id="clipOrderSelect">
+              <option value="virality" selected>Best Moments First</option>
+              <option value="chronological">Story Order (Start → End)</option>
+              <option value="sequential">Sequential Split (Part 1, 2, 3…)</option>
+              <option value="heatmap">Most Replayed Peaks First</option>
+            </select>
+          </label>
+
+          <label class="opt-field opt-topic">
+            <span>Focus on a Topic (Optional)</span>
+            <input type="text" id="topicFilter" placeholder="e.g. morning routine, mindset, design..." />
+          </label>
+        </div>
+      </form>
+
+      <div class="analyze-progress hidden" id="analyzeProgress">
+        <div class="spinner"></div>
+        <div>
+          <strong>Reading transcript &amp; audience replay moments...</strong>
+          <p>Checking video license, finding natural hooks, and building your editable script.</p>
+        </div>
+      </div>
+
+      <div class="error-banner hidden" id="analyzeError"></div>
+    </section>
+
+    <!-- Main Studio Workspace -->
+    <main class="studio hidden" id="studioWorkspace">
+      <!-- Video Summary & License Strip -->
+      <section class="source-strip">
+        <div class="source-meta">
+          <img id="sourceThumb" src="" alt="Video thumbnail" />
+          <div class="source-text">
+            <div class="source-badges">
+              <span class="badge badge-warm" id="analysisModeBadge">Smart Hook Finder</span>
+              <span class="badge badge-dark" id="sourceDurationBadge">00:00</span>
+              <span class="badge badge-emerald hidden" id="heatmapBadge">Replay Curve Active</span>
+              <span class="badge badge-amber" id="licenseBadge">Standard License</span>
+            </div>
+            <h2 id="sourceTitle">Video Title</h2>
+            <p id="sourceChannel">Channel Name</p>
+          </div>
+        </div>
+
+        <div class="heatmap-wrap">
+          <div class="heatmap-header">
+            <span>Audience Replay Moments &amp; Selected Clips</span>
+            <span id="noticeText" class="notice-inline"></span>
+          </div>
+          <canvas id="heatmapCanvas" width="520" height="56"></canvas>
+        </div>
+      </section>
+
+      <!-- 3-Column Studio Grid -->
+      <div class="studio-grid">
+        <!-- Column 1: Suggested Clips -->
+        <aside class="panel clips-panel">
+          <div class="panel-header">
+            <h3>Suggested Clips <span class="count-pill" id="clipCountPill">0</span></h3>
+            <div class="clips-header-actions">
+              <select id="clipSortToggle" class="sort-select" title="Sort clips">
+                <option value="score">Sort: Score</option>
+                <option value="timeline">Sort: Timeline</option>
+                <option value="heatmap">Sort: Replay</option>
+                <option value="duration">Sort: Length</option>
+              </select>
+              <button class="btn btn-secondary btn-xs" id="batchExportBtn" type="button" title="Export Top 3 Clips with current look">
+                Export Top 3
+              </button>
+            </div>
+          </div>
+          <div class="clips-list" id="clipsList"></div>
+        </aside>
+
+        <!-- Column 2: Phone Preview -->
+        <section class="panel preview-panel">
+          <div class="preview-topbar">
+            <div>
+              <h3 id="activeClipTitle">Choose a clip</h3>
+              <span class="preview-range" id="activeClipRange">00:00 – 00:00</span>
+            </div>
+            <div class="score-pill-lg" id="activeClipScore">
+              <span>94</span><small>/100</small>
+            </div>
+          </div>
+
+          <div class="phone-stage">
+            <div class="phone-frame" id="phoneFrame">
+              <video id="blurBgVideo" class="blur-bg-video hidden" muted playsinline></video>
+              <div id="blurDarken" class="blur-darken hidden"></div>
+
+              <video id="mainPreviewVideo" class="main-preview-video" playsinline></video>
+
+              <div class="video-loading hidden" id="videoLoadingOverlay">
+                <div class="spinner"></div>
+                <span>Loading clip preview...</span>
+              </div>
+
+              <div class="video-placeholder" id="videoPlaceholder">
+                <p id="previewErrorText" class="hidden" style="margin:0 16px;text-align:center;font-size:0.78rem;color:#fca5a5;"></p>
+                <button class="btn btn-primary" id="loadPreviewBtn" type="button">Load Preview</button>
+              </div>
+
+              <!-- Progress Bar -->
+              <div class="retention-bar-overlay pos-top" id="retentionBarOverlay">
+                <div class="retention-bar-fill" id="retentionBarFill"></div>
+              </div>
+
+              <!-- Source Attribution Pill -->
+              <div class="credit-overlay hidden" id="creditOverlay">Source: @Creator</div>
+
+              <!-- Hook Headline -->
+              <div class="hook-banner-overlay hidden" id="hookBannerOverlay">Hook Headline</div>
+
+              <!-- Animated Captions + Optional Bilingual Line -->
+              <div class="caption-stack pos-bottom" id="captionStack">
+                <div class="caption-overlay preset-opus_classic" id="captionOverlay"></div>
+                <div class="bilingual-sub-overlay hidden" id="bilingualSubOverlay"></div>
+              </div>
+
+              <!-- Creator Handle -->
+              <div class="watermark-overlay hidden" id="watermarkOverlay">@yourhandle</div>
+            </div>
+          </div>
+
+          <!-- Controls -->
+          <div class="player-controls">
+            <button class="icon-btn" id="playPauseBtn" type="button" title="Play / Pause">
+              <svg id="playIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              <svg id="pauseIcon" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6" y="4" width="4" height="16"></rect>
+                <rect x="14" y="4" width="4" height="16"></rect>
+              </svg>
+            </button>
+
+            <span class="time-readout" id="playerTimeReadout">0:00 / 0:00</span>
+            <input type="range" id="playerScrubber" min="0" max="100" step="0.05" value="0" />
+
+            <button class="icon-btn" id="muteBtn" type="button" title="Mute / Unmute">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              </svg>
+            </button>
+          </div>
+
+          <div class="export-bar">
+            <button class="btn btn-export" id="exportClipBtn" type="button">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              Save Vertical Short (MP4)
+            </button>
+          </div>
+        </section>
+
+        <!-- Column 3: Humanized 4-Tab Studio -->
+        <aside class="panel inspector-panel">
+          <div class="tabs-nav">
+            <button class="tab-btn active" data-tab="styleTab" type="button">Captions</button>
+            <button class="tab-btn" data-tab="safetyTab" type="button">Safety &amp; Remix</button>
+            <button class="tab-btn" data-tab="transcriptTab" type="button">Script</button>
+            <button class="tab-btn" data-tab="socialTab" type="button">Post Copy</button>
+          </div>
+
+          <!-- Tab 1: Multi-Language Captions & Look -->
+          <div class="tab-pane active" id="styleTab">
+            <!-- Multi-Language Captions Box -->
+            <div class="lang-box">
+              <div class="label-row">
+                <label class="group-label">Caption Language (19 Languages)</label>
+                <span class="val-readout hidden" id="translatingIndicator">Translating...</span>
+              </div>
+              <div class="lang-row">
+                <select id="captionLanguageSelect">
+                  <option value="en">English</option>
+                  <option value="es">Spanish (Español)</option>
+                  <option value="hi">Hindi (हिन्दी)</option>
+                  <option value="fr">French (Français)</option>
+                  <option value="de">German (Deutsch)</option>
+                  <option value="pt">Portuguese (Português)</option>
+                  <option value="ar">Arabic (العربية)</option>
+                  <option value="ja">Japanese (日本語)</option>
+                  <option value="ko">Korean (한국어)</option>
+                  <option value="zh-CN">Chinese Simplified (简体中文)</option>
+                  <option value="id">Indonesian (Bahasa)</option>
+                  <option value="tr">Turkish (Türkçe)</option>
+                  <option value="ru">Russian (Русский)</option>
+                  <option value="it">Italian (Italiano)</option>
+                  <option value="tl">Filipino / Tagalog</option>
+                  <option value="ta">Tamil (தமிழ்)</option>
+                  <option value="te">Telugu (తెలుగు)</option>
+                  <option value="bn">Bengali (বাংলা)</option>
+                  <option value="ur">Urdu (اردو)</option>
+                </select>
+                <button class="btn btn-secondary btn-sm" id="translateCaptionsBtn" type="button">Translate</button>
+              </div>
+              <label class="checkbox-label" style="margin-top:9px;">
+                <input type="checkbox" id="bilingualToggle" />
+                <span>Show Bilingual Dual Captions (Translated + Original)</span>
+              </label>
+            </div>
+
+            <div class="control-group">
+              <label class="group-label">Screen Framing</label>
+              <div class="segmented-control" id="layoutControl">
+                <button type="button" class="seg-btn active" data-layout="crop_9_16">Full Screen (9:16)</button>
+                <button type="button" class="seg-btn" data-layout="blur_fit">Fit + Soft Blur</button>
+              </div>
+            </div>
+
+            <div class="control-group" id="cropOffsetGroup">
+              <div class="label-row">
+                <label class="group-label">Speaker Position</label>
+                <span class="val-readout" id="cropOffsetVal">Center (50%)</span>
+              </div>
+              <input type="range" id="cropOffsetSlider" min="0" max="1" step="0.02" value="0.5" />
+            </div>
+
+            <div class="control-group">
+              <label class="group-label">Caption Style</label>
+              <div class="preset-grid" id="presetGrid">
+                <button type="button" class="preset-card active" data-preset="opus_classic">
+                  <span class="preset-sample opus">WORD <mark>POP</mark></span>
+                  <small>Creator Clean</small>
+                </button>
+                <button type="button" class="preset-card" data-preset="hormozi_pop">
+                  <span class="preset-sample hormozi">BOLD <mark>HOOK</mark></span>
+                  <small>Bold Impact</small>
+                </button>
+                <button type="button" class="preset-card" data-preset="mrbeast_impact">
+                  <span class="preset-sample mrbeast">BIG <mark>TEXT</mark></span>
+                  <small>Punchy Pop</small>
+                </button>
+                <button type="button" class="preset-card" data-preset="minimal_clean">
+                  <span class="preset-sample minimal">Soft <mark>Pill</mark></span>
+                  <small>Minimal Box</small>
+                </button>
+                <button type="button" class="preset-card" data-preset="neon_cyber">
+                  <span class="preset-sample neon">SOFT <mark>GLOW</mark></span>
+                  <small>Glow Accent</small>
+                </button>
+                <button type="button" class="preset-card" data-preset="none">
+                  <span class="preset-sample none">OFF</span>
+                  <small>No Captions</small>
+                </button>
+              </div>
+            </div>
+
+            <div class="control-row-2">
+              <div class="control-group">
+                <label class="group-label">Placement</label>
+                <select id="captionPosition">
+                  <option value="bottom" selected>Lower Third</option>
+                  <option value="center">Middle</option>
+                  <option value="top">Upper Third</option>
+                </select>
+              </div>
+              <div class="control-group">
+                <label class="group-label">Words Shown</label>
+                <select id="wordsPerLine">
+                  <option value="2">2 Words</option>
+                  <option value="3" selected>3 Words</option>
+                  <option value="4">4 Words</option>
+                  <option value="5">5 Words</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="control-row-2">
+              <div class="control-group">
+                <div class="label-row">
+                  <label class="group-label">Text Size</label>
+                  <span class="val-readout" id="fontSizeVal">62px</span>
+                </div>
+                <input type="range" id="fontSizeSlider" min="36" max="96" step="2" value="62" />
+              </div>
+
+              <div class="control-group">
+                <label class="group-label">Colors</label>
+                <div class="color-pair">
+                  <label title="Base Text Color">
+                    <span>Text</span>
+                    <input type="color" id="primaryColorPicker" value="#ffffff" />
+                  </label>
+                  <label title="Active Word Accent">
+                    <span>Accent</span>
+                    <input type="color" id="highlightColorPicker" value="#22c55e" />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="control-group toggle-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="uppercaseToggle" checked />
+                <span>Uppercase captions</span>
+              </label>
+            </div>
+            <div class="control-group toggle-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="powerWordToggle" checked />
+                <span>Highlight key words &amp; numbers</span>
+              </label>
+            </div>
+
+            <div class="control-group hook-banner-box">
+              <label class="checkbox-label">
+                <input type="checkbox" id="hookBannerToggle" />
+                <span>Add top headline card</span>
+              </label>
+              <input
+                type="text"
+                id="hookBannerInput"
+                class="hidden"
+                placeholder="Write a short headline..."
+              />
+            </div>
+          </div>
+
+          <!-- Tab 2: Copyright Safety & Transformative Remix -->
+          <div class="tab-pane" id="safetyTab">
+            <div class="safety-callout" id="safetyCallout">
+              <strong>Fair-Use &amp; Attribution Helper</strong>
+              <p id="licenseAdviceText">
+                Use videos you own, Creative Commons clips, or add meaningful commentary, attribution, and visual/audio context to make your Short genuinely transformative.
+              </p>
+            </div>
+
+            <div class="control-group">
+              <label class="group-label">Original Creator Attribution (Recommended)</label>
+              <input type="text" id="creditInput" placeholder="Source: @OriginalChannel" />
+            </div>
+
+            <div class="control-group">
+              <label class="group-label">Your Creator Handle</label>
+              <input type="text" id="watermarkInput" placeholder="@yourhandle (optional)" />
+            </div>
+
+            <div class="pro-fx-box">
+              <div class="group-label">Clip Visual &amp; Sound Enhancement</div>
+
+              <div class="control-row-2">
+                <div class="control-group">
+                  <span class="mini-label">Visual Look</span>
+                  <select id="enhanceLookSelect">
+                    <option value="vivid_creator" selected>Vivid Creator</option>
+                    <option value="warm_cinema">Warm Cinema</option>
+                    <option value="crisp_clean">Crisp Studio</option>
+                    <option value="original">Original</option>
+                  </select>
+                </div>
+                <div class="control-group">
+                  <span class="mini-label">Progress Bar</span>
+                  <select id="retentionBarSelect">
+                    <option value="top" selected>Top Edge</option>
+                    <option value="bottom">Bottom Edge</option>
+                    <option value="none">Off</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="control-group">
+                <span class="mini-label">Pacing Speed</span>
+                <select id="pacingSpeedSelect">
+                  <option value="1.0" selected>1.00× Normal</option>
+                  <option value="1.04">1.04× Tighter</option>
+                  <option value="1.08">1.08× Brisk</option>
+                </select>
+              </div>
+
+              <label class="checkbox-label" style="margin-bottom:8px;">
+                <input type="checkbox" id="hdSharpenToggle" checked />
+                <span>HD Detail Sharpening &amp; Denoise</span>
+              </label>
+              <label class="checkbox-label" style="margin-bottom:8px;">
+                <input type="checkbox" id="motionPulseToggle" checked />
+                <span>Engagement Zoom Pulse (Keep Viewers Locked)</span>
+              </label>
+              <label class="checkbox-label" style="margin-bottom:8px;">
+                <input type="checkbox" id="hookZoomToggle" checked />
+                <span>Smooth Opening Zoom (First 2.5s)</span>
+              </label>
+              <label class="checkbox-label" style="margin-bottom:8px;">
+                <input type="checkbox" id="studioAudioToggle" checked />
+                <span>Studio Voice Compression &amp; Clarity</span>
+              </label>
+              <label class="checkbox-label" style="margin-bottom:8px;">
+                <input type="checkbox" id="loudnormToggle" checked />
+                <span>Balance Audio Volume (Platform Ready)</span>
+              </label>
+              <label class="checkbox-label">
+                <input type="checkbox" id="mirrorVideoToggle" />
+                <span>Flip Frame Horizontally</span>
+              </label>
+            </div>
+
+            <div class="voiceover-box">
+              <div class="label-row">
+                <label class="group-label">Add Your Voice Commentary (Best for Fair Use)</label>
+                <span class="val-readout" id="voiceoverStatus">None</span>
+              </div>
+              <div class="vo-actions">
+                <button class="btn btn-secondary btn-sm" id="recordVoiceBtn" type="button">Record Mic</button>
+                <label class="btn btn-ghost btn-sm" style="margin:0;">
+                  Upload Audio
+                  <input type="file" id="uploadAudioInput" accept="audio/*" hidden />
+                </label>
+                <button class="btn-link hidden" id="clearVoiceBtn" type="button">Remove</button>
+              </div>
+              <div class="control-group" style="margin-top:10px;margin-bottom:0;">
+                <div class="label-row">
+                  <span class="mini-label">Original Video Volume Behind Commentary</span>
+                  <span class="val-readout" id="duckVal">30%</span>
+                </div>
+                <input type="range" id="duckSlider" min="0" max="1" step="0.05" value="0.3" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 3: Trim & Script -->
+          <div class="tab-pane" id="transcriptTab">
+            <div class="control-group">
+              <label class="group-label">Adjust Start &amp; End (seconds)</label>
+              <div class="trim-grid">
+                <div>
+                  <span class="mini-label">Start (s)</span>
+                  <input type="number" id="trimStartInput" step="0.5" min="0" />
+                </div>
+                <div>
+                  <span class="mini-label">End (s)</span>
+                  <input type="number" id="trimEndInput" step="0.5" min="1" />
+                </div>
+                <button class="btn btn-secondary" id="applyTrimBtn" type="button">Update Clip</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="label-row">
+                <label class="group-label">Editable Script (Click time to jump)</label>
+                <button class="btn-link" id="addCustomCaptionBtn" type="button">+ Add Line</button>
+              </div>
+              <div class="transcript-editor" id="transcriptEditor"></div>
+            </div>
+          </div>
+
+          <!-- Tab 4: Post Copy -->
+          <div class="tab-pane" id="socialTab">
+            <div class="control-group">
+              <label class="group-label">Title Ideas</label>
+              <div id="seoTitlesList" class="seo-list"></div>
+            </div>
+
+            <div class="control-group">
+              <div class="label-row">
+                <label class="group-label">Description</label>
+                <button class="btn-link copy-btn" data-copy-target="seoDescBox" type="button">Copy</button>
+              </div>
+              <textarea id="seoDescBox" class="seo-textarea" rows="4" readonly></textarea>
+            </div>
+
+            <div class="control-group">
+              <div class="label-row">
+                <label class="group-label">Hashtags</label>
+                <button class="btn-link copy-btn" data-copy-target="seoHashtagsBox" type="button">Copy All</button>
+              </div>
+              <input type="text" id="seoHashtagsBox" class="seo-input-full" readonly />
+            </div>
+
+            <div class="control-group">
+              <div class="label-row">
+                <label class="group-label">First Comment Prompt</label>
+                <button class="btn-link copy-btn" data-copy-target="seoCommentBox" type="button">Copy</button>
+              </div>
+              <textarea id="seoCommentBox" class="seo-textarea" rows="2" readonly></textarea>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- Preferences Modal -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Studio Preferences</h3>
+        <button class="icon-btn" id="closeSettingsBtn" type="button">✕</button>
+      </div>
+      <p class="modal-desc">
+        ShortCraft finds moments and translates captions out of the box. You can also connect a Gemini or OpenAI key for custom AI curation.
+      </p>
+      <div class="control-group">
+        <label class="group-label">Moment &amp; Translation Mode</label>
+        <select id="aiProviderSelect">
+          <option value="auto">Automatic (Uses API key if provided, otherwise built-in)</option>
+          <option value="gemini">Google Gemini</option>
+          <option value="openai">OpenAI</option>
+          <option value="heuristic">Built-in Engine Only (No API key)</option>
+        </select>
+      </div>
+      <div class="control-group">
+        <label class="group-label">API Key (Saved only in your browser)</label>
+        <input type="password" id="apiKeyInput" placeholder="AIza... or sk-..." />
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="clearApiKeyBtn" type="button">Clear Key</button>
+        <button class="btn btn-primary" id="saveSettingsBtn" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export Modal -->
+  <div class="modal-backdrop hidden" id="exportModal">
+    <div class="modal-card modal-export">
+      <div class="modal-head">
+        <h3 id="exportModalTitle">Saving Your Short...</h3>
+        <button class="icon-btn" id="closeExportBtn" type="button">✕</button>
+      </div>
+
+      <div id="exportProgressView">
+        <div class="progress-track">
+          <div class="progress-fill" id="renderProgressBar" style="width: 8%"></div>
+        </div>
+        <p class="render-status-text" id="renderStatusText">Preparing video...</p>
+      </div>
+
+      <div class="hidden" id="exportDoneView">
+        <div class="rendered-video-wrap">
+          <video id="finalRenderedVideo" controls playsinline></video>
+        </div>
+        <div class="modal-actions">
+          <a class="btn btn-primary btn-lg" id="downloadMp4Link" href="#" download>
+            Download MP4
+          </a>
+        </div>
+      </div>
+
+      <div class="error-banner hidden" id="renderErrorBanner"></div>
+    </div>
+  </div>
+
+  <!-- Batch Export Modal -->
+  <div class="modal-backdrop hidden" id="batchModal">
+    <div class="modal-card modal-batch">
+      <div class="modal-head">
+        <h3>Exporting Top 3 Shorts</h3>
+        <button class="icon-btn" id="closeBatchBtn" type="button">✕</button>
+      </div>
+      <p class="modal-desc">Rendering your top clips using your active caption language, framing, and safety settings.</p>
+      <div id="batchJobsList" class="batch-jobs-list"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
