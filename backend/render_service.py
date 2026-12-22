@@ -22,15 +22,20 @@ from models import (
     WordTimestamp,
 )
 
+from cache_service import cache_get_json, cache_set_json, make_cache_key
+from db_service import save_clip_metadata_sync
+from storage_service import upload_file_to_r2
+
 BASE_DIR = Path(__file__).resolve().parent
 BIN_DIR = BASE_DIR / "bin"
 CACHE_DIR = BASE_DIR / "cache"
 CLIPS_DIR = CACHE_DIR / "clips"
 RENDERS_DIR = CACHE_DIR / "renders"
+THUMBS_DIR = CACHE_DIR / "thumbs"
 WORK_DIR = CACHE_DIR / "work"
 AUDIO_DIR = CACHE_DIR / "audio"
 
-for d in (BIN_DIR, CACHE_DIR, CLIPS_DIR, RENDERS_DIR, WORK_DIR, AUDIO_DIR):
+for d in (BIN_DIR, CACHE_DIR, CLIPS_DIR, RENDERS_DIR, THUMBS_DIR, WORK_DIR, AUDIO_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 _RAW_FFMPEG = Path(imageio_ffmpeg.get_ffmpeg_exe())
@@ -45,6 +50,60 @@ JOBS: Dict[str, JobStatusResponse] = {}
 RENDER_EXECUTOR = ThreadPoolExecutor(max_workers=2)
 _LOCKS_MUTEX = threading.Lock()
 _DOWNLOAD_LOCKS: Dict[str, threading.Lock] = {}
+_CACHED_HW_ENCODER: Optional[str] = None
+
+
+def _detect_hw_encoder() -> str:
+    """Probe available hardware H.264 encoders once and fall back to libx264."""
+    global _CACHED_HW_ENCODER
+    if _CACHED_HW_ENCODER is not None:
+        return _CACHED_HW_ENCODER
+    with _LOCKS_MUTEX:
+        if _CACHED_HW_ENCODER is not None:
+            return _CACHED_HW_ENCODER
+        for enc in ("h264_nvenc", "h264_amf", "h264_qsv"):
+            try:
+                res = subprocess.run(
+                    [
+                        FFMPEG_EXE, "-hide_banner", "-loglevel", "error", "-y",
+                        "-f", "lavfi", "-i", "color=c=black:s=1080x1920:d=0.1",
+                        "-pix_fmt", "yuv420p", "-c:v", enc, "-f", "null", "-",
+                    ],
+                    capture_output=True,
+                    timeout=8,
+                )
+                if res.returncode == 0:
+                    _CACHED_HW_ENCODER = enc
+                    return enc
+            except Exception:
+                continue
+        _CACHED_HW_ENCODER = "libx264"
+        return _CACHED_HW_ENCODER
+
+
+def _video_encode_args(encoder: str, is_4k: bool) -> List[str]:
+    if encoder == "h264_nvenc":
+        return ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "21", "-pix_fmt", "yuv420p"]
+    if encoder == "h264_amf":
+        return [
+            "-c:v", "h264_amf",
+            "-usage", "transcoding",
+            "-quality", "speed",
+            "-rc", "cqp",
+            "-qp_i", "21",
+            "-qp_p", "22",
+            "-pix_fmt", "yuv420p",
+        ]
+    if encoder == "h264_qsv":
+        return ["-c:v", "h264_qsv", "-preset", "veryfast", "-global_quality", "21", "-pix_fmt", "yuv420p"]
+    return [
+        "-c:v", "libx264",
+        "-preset", "superfast" if is_4k else "veryfast",
+        "-crf", "21",
+        "-profile:v", "high",
+        "-level", "5.1" if is_4k else "4.2",
+        "-pix_fmt", "yuv420p",
+    ]
 
 
 def _get_lock(key: str) -> threading.Lock:
@@ -155,6 +214,7 @@ def generate_ass_subtitles(
     style: CaptionStyle,
     out_path: Path,
     pacing_speed: float = 1.0,
+    retention_bar: str = "none",
 ) -> None:
     preset = style.preset
     primary_ass = _hex_to_ass_color(style.primary_color)
@@ -200,6 +260,60 @@ def generate_ass_subtitles(
     font_name = _pick_font_for_language(style.language, font_name)
     bilingual_margin_v = max(120, margin_v - 95) if style.position == "bottom" else margin_v + 120
 
+    def _ass_pos_metrics(pos_key: str) -> tuple[int, int]:
+        return {
+            "top_left": (7, 52),
+            "top_center": (8, 52),
+            "top_right": (9, 52),
+            "center": (5, 0),
+            "bottom_left": (1, 64),
+            "bottom_center": (2, 64),
+            "bottom_right": (3, 64),
+        }.get(pos_key, (2, 64))
+
+    # Hook Banner styling
+    hb_align, hb_mv = {"top": (8, 145), "center": (5, 0), "bottom": (2, 180)}.get(style.hook_banner_position, (8, 145))
+    hb_size = max(24, int(round(44 * max(0.6, min(1.6, float(style.hook_banner_scale or 1.0))))))
+    hb_fg = _hex_to_ass_color(style.hook_banner_color)
+    hb_bg = _hex_to_ass_color(style.hook_banner_bg, "05")
+    if style.hook_banner_style == "dark_glass":
+        hb_style_line = f"Style: HookBanner,Segoe UI,{hb_size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H99111111,-1,0,0,0,100,100,0,0,3,18,0,{hb_align},80,80,{hb_mv},1"
+    elif style.hook_banner_style == "accent_pill":
+        hb_style_line = f"Style: HookBanner,Segoe UI,{hb_size},&H00FFFFFF,&H00FFFFFF,&H00000000,{_hex_to_ass_color('#FF4500', '08')},-1,0,0,0,100,100,0,0,3,18,0,{hb_align},80,80,{hb_mv},1"
+    elif style.hook_banner_style == "bold_outline":
+        hb_style_line = f"Style: HookBanner,Segoe UI,{hb_size},{hb_fg},{hb_fg},&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,5,2,{hb_align},80,80,{hb_mv},1"
+    else:
+        hb_style_line = f"Style: HookBanner,Segoe UI,{hb_size},{hb_fg},{hb_fg},{hb_bg},{hb_bg},-1,0,0,0,100,100,0,0,3,18,0,{hb_align},80,80,{hb_mv},1"
+
+    # Creator Handle styling
+    wm_align, wm_mv = _ass_pos_metrics(style.watermark_position)
+    wm_size = max(18, int(round(32 * max(0.6, min(2.0, float(style.watermark_scale or 1.0))))))
+    if style.watermark_style == "pill":
+        wm_col = _hex_to_ass_color(style.watermark_color, "05")
+        wm_style_line = f"Style: Watermark,Segoe UI,{wm_size},{wm_col},{wm_col},&H00000000,&H99111111,-1,0,0,0,100,100,0,0,3,12,0,{wm_align},56,56,{wm_mv},1"
+    elif style.watermark_style == "neon":
+        wm_col = _hex_to_ass_color(style.watermark_color, "00")
+        wm_glow = _hex_to_ass_color("#FF4500", "20")
+        wm_style_line = f"Style: Watermark,Segoe UI,{wm_size},{wm_col},{wm_col},{wm_glow},&H00000000,-1,0,0,0,100,100,0,0,1,4,0,{wm_align},56,56,{wm_mv},1"
+    elif style.watermark_style == "bold_outline":
+        wm_col = _hex_to_ass_color(style.watermark_color, "00")
+        wm_style_line = f"Style: Watermark,Segoe UI,{wm_size},{wm_col},{wm_col},&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,5,2,{wm_align},56,56,{wm_mv},1"
+    else:
+        wm_col = _hex_to_ass_color(style.watermark_color, "40")
+        wm_style_line = f"Style: Watermark,Segoe UI,{wm_size},{wm_col},{wm_col},&H80000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,1,{wm_align},56,56,{wm_mv},1"
+
+    # Permanent Watermark ("Made with ShortCraft") styling
+    pw_align, pw_mv = _ass_pos_metrics(style.perm_watermark_position)
+    pw_size = max(16, int(round(30 * max(0.6, min(2.0, float(style.perm_watermark_scale or 1.0))))))
+    if style.perm_watermark_style == "minimal":
+        pw_style_line = f"Style: PermanentWatermark,Segoe UI,{pw_size},&H30FFFFFF,&H30FFFFFF,&H80000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,1,{pw_align},44,44,{pw_mv},1"
+    elif style.perm_watermark_style == "outline":
+        pw_style_line = f"Style: PermanentWatermark,Segoe UI,{pw_size},&H10FFFFFF,&H10FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,4,0,{pw_align},44,44,{pw_mv},1"
+    elif style.perm_watermark_style == "accent":
+        pw_style_line = f"Style: PermanentWatermark,Segoe UI,{pw_size},&H00FFFFFF,&H00FFFFFF,&H00000000,{_hex_to_ass_color('#FF4500', '18')},-1,0,0,0,100,100,0,0,3,10,0,{pw_align},44,44,{pw_mv},1"
+    else:
+        pw_style_line = f"Style: PermanentWatermark,Segoe UI,{pw_size},&H20FFFFFF,&H20FFFFFF,&H00000000,&H99000000,-1,0,0,0,100,100,0,0,3,10,0,{pw_align},44,44,{pw_mv},1"
+
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -211,9 +325,11 @@ ScaledBorderAndShadow: yes
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,{font_name},{style.font_size},{primary_ass},{highlight_ass},{outline_color},{back_color},{bold},0,0,0,100,100,0,0,{border_style},{outline},{shadow},{align},70,70,{margin_v},1
 Style: BilingualSub,Segoe UI,34,&H00E2E8F0,&H00E2E8F0,&H00000000,&H88000000,0,0,0,0,100,100,0,0,3,8,0,{align},80,80,{bilingual_margin_v},1
-Style: HookBanner,Segoe UI,44,&H00111111,&H00111111,&H00FFFFFF,&HFAFFFFFF,-1,0,0,0,100,100,0,0,3,18,0,8,80,80,145,1
-Style: Watermark,Segoe UI,32,&H55FFFFFF,&H55FFFFFF,&H80000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,1,2,60,60,64,1
+{hb_style_line}
+{wm_style_line}
+{pw_style_line}
 Style: Credit,Segoe UI,28,&H30FFFFFF,&H30FFFFFF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,3,10,0,7,44,44,44,1
+Style: RetBar,Arial,20,{highlight_ass},{highlight_ass},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -221,6 +337,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     events: List[str] = []
     clip_dur = max(1.0, (clip_end - clip_start) / pacing_speed)
+
+    if retention_bar in ("top", "bottom"):
+        bar_y = 0 if retention_bar == "top" else 1912
+        dur_ms = max(100, int(round(clip_dur * 1000)))
+        events.append(
+            f"Dialogue: 5,0:00:00.00,{_format_ass_time(clip_dur)},RetBar,,0,0,0,,{{\\an7\\bord0\\shad0\\p1\\move(-1080,{bar_y},0,{bar_y},0,{dur_ms})}}m 0 0 l 1080 0 1080 8 0 8{{\\p0}}"
+        )
 
     if style.show_hook_banner and style.hook_banner_text and style.hook_banner_text.strip():
         banner_txt = _ass_escape(style.hook_banner_text.strip())
@@ -232,6 +355,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         wm_txt = _ass_escape(style.watermark_text.strip())
         events.append(
             f"Dialogue: 2,0:00:00.00,{_format_ass_time(clip_dur)},Watermark,,0,0,0,,{wm_txt}"
+        )
+
+    if style.permanent_watermark_text and style.permanent_watermark_text.strip():
+        pwm_txt = _ass_escape(style.permanent_watermark_text.strip())
+        events.append(
+            f"Dialogue: 3,0:00:00.00,{_format_ass_time(clip_dur)},PermanentWatermark,,0,0,0,,{pwm_txt}"
         )
 
     if style.credit_text and style.credit_text.strip():
@@ -304,6 +433,8 @@ def _base_ydl_opts() -> dict:
         "overwrites": True,
         "retries": 5,
         "fragment_retries": 5,
+        "socket_timeout": 20,
+        "concurrent_fragment_downloads": 4,
         "remote_components": {"ejs:github"},
     }
     node_path = shutil.which("node")
@@ -312,50 +443,91 @@ def _base_ydl_opts() -> dict:
     return opts
 
 
-def _download_clip_segment_sync(video_id: str, youtube_url: str, start: float, end: float) -> Path:
+_INFLIGHT_PREVIEWS: Dict[str, asyncio.Task] = {}
+
+
+def _download_clip_segment_sync(
+    video_id: str, youtube_url: str, start: float, end: float, for_preview: bool = False
+) -> Path:
     s_buf = max(0.0, int(start) - 2)
     e_buf = int(end) + 3
-    target_path = CLIPS_DIR / f"{video_id}_{int(s_buf)}_{int(e_buf)}.mp4"
+    hq_path = CLIPS_DIR / f"{video_id}_{int(s_buf)}_{int(e_buf)}.mp4"
+    full_path = CLIPS_DIR / f"{video_id}_full.mp4"
+
+    # Reuse already-cached HQ segment or full video immediately if present
+    if hq_path.exists() and hq_path.stat().st_size > 10_000:
+        return hq_path
+    if full_path.exists() and full_path.stat().st_size > 10_000:
+        return full_path
+
+    prefix = "prevsrc_" if for_preview else ""
+    target_path = CLIPS_DIR / f"{prefix}{video_id}_{int(s_buf)}_{int(e_buf)}.mp4"
+    lock_key = f"{prefix}{video_id}_{int(s_buf)}_{int(e_buf)}"
 
     # Serialize downloads for the same video/segment to avoid Windows file lock collisions
-    lock = _get_lock(f"{video_id}_{int(s_buf)}_{int(e_buf)}")
+    lock = _get_lock(lock_key)
     with lock:
+        if hq_path.exists() and hq_path.stat().st_size > 10_000:
+            return hq_path
         if target_path.exists() and target_path.stat().st_size > 10_000:
             return target_path
-
-        full_path = CLIPS_DIR / f"{video_id}_full.mp4"
         if full_path.exists() and full_path.stat().st_size > 10_000:
             return full_path
 
-        temp_tpl = str(CLIPS_DIR / f"{video_id}_{int(s_buf)}_{int(e_buf)}.%(ext)s")
-        partial_attempts = [
-            {
-                "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
-                "download_ranges": yt_dlp.utils.download_range_func(None, [(s_buf, e_buf)]),
-                "force_keyframes_at_cuts": False,
-            },
-            {
-                "format": "bv*[height<=720]+ba/b[height<=720]/18/b",
-                "download_ranges": yt_dlp.utils.download_range_func(None, [(s_buf, e_buf)]),
-                "force_keyframes_at_cuts": False,
-                "extractor_args": {"youtube": {"player_client": ["android_vr", "tv", "ios", "mweb"]}},
-            },
-        ]
+        temp_tpl = str(CLIPS_DIR / f"{prefix}{video_id}_{int(s_buf)}_{int(e_buf)}.%(ext)s")
+        if for_preview:
+            partial_attempts = [
+                {
+                    "format": "bv*[height<=720][ext=mp4]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]/18/b",
+                    "download_ranges": yt_dlp.utils.download_range_func(None, [(s_buf, e_buf)]),
+                    "force_keyframes_at_cuts": False,
+                },
+                {
+                    "format": "18/b[height<=720][ext=mp4]/b[height<=720]/b",
+                    "download_ranges": yt_dlp.utils.download_range_func(None, [(s_buf, e_buf)]),
+                    "force_keyframes_at_cuts": False,
+                    "extractor_args": {"youtube": {"player_client": ["tv", "mweb", "android_vr"]}},
+                },
+            ]
+        else:
+            partial_attempts = [
+                {
+                    "format": "bv*[height<=2160][ext=mp4]+ba[ext=m4a]/bv*[height<=2160]+ba/bv*[height<=1080]+ba/b",
+                    "download_ranges": yt_dlp.utils.download_range_func(None, [(s_buf, e_buf)]),
+                    "force_keyframes_at_cuts": False,
+                },
+                {
+                    "format": "bv*[height<=1080]+ba/b[height<=1080]/18/b",
+                    "download_ranges": yt_dlp.utils.download_range_func(None, [(s_buf, e_buf)]),
+                    "force_keyframes_at_cuts": False,
+                    "extractor_args": {"youtube": {"player_client": ["tv", "mweb", "android_vr"]}},
+                },
+            ]
 
-        for extra in partial_attempts:
-            for stale in CLIPS_DIR.glob(f"{video_id}_{int(s_buf)}_{int(e_buf)}*.part"):
-                stale.unlink(missing_ok=True)
+        last_err: Optional[Exception] = None
+        for idx, extra in enumerate(partial_attempts):
+            for stale in CLIPS_DIR.glob(f"{prefix}{video_id}_{int(s_buf)}_{int(e_buf)}*"):
+                if stale.name.endswith(".part") or re.search(r"\.f\d+\.", stale.name):
+                    stale.unlink(missing_ok=True)
             opts = {**_base_ydl_opts(), "outtmpl": temp_tpl, **extra}
             try:
                 with yt_dlp.YoutubeDL(opts) as ydl:
+                    if idx > 0:
+                        try:
+                            ydl.cache.remove()
+                        except Exception:
+                            pass
                     ydl.download([youtube_url])
-            except Exception:
-                pass
+            except Exception as exc:
+                last_err = exc
             if target_path.exists() and target_path.stat().st_size > 10_000:
                 return target_path
             matches = [
-                m for m in CLIPS_DIR.glob(f"{video_id}_{int(s_buf)}_{int(e_buf)}.*")
-                if not m.name.endswith(".part") and m.stat().st_size > 10_000
+                m for m in CLIPS_DIR.glob(f"{prefix}{video_id}_{int(s_buf)}_{int(e_buf)}.*")
+                if not m.name.endswith(".part")
+                and not re.search(r"\.f\d+\.", m.name)
+                and m.suffix.lower() in (".mp4", ".mkv", ".webm")
+                and m.stat().st_size > 10_000
             ]
             if matches:
                 return matches[0]
@@ -369,25 +541,24 @@ def _download_clip_segment_sync(video_id: str, youtube_url: str, start: float, e
                 {"format": "bv*[height<=720][ext=mp4]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]/b"},
                 {
                     "format": "bv*[height<=720]+ba/b[height<=720]/18/b[ext=mp4]/b",
-                    "extractor_args": {"youtube": {"player_client": ["android_vr", "tv", "ios", "mweb"]}},
+                    "extractor_args": {"youtube": {"player_client": ["tv", "mweb", "android_vr"]}},
                 },
                 {
                     "format": "18/b[ext=mp4]/b",
                     "extractor_args": {"youtube": {"player_client": ["android", "ios", "tv"]}},
                 },
             ]
-            last_err: Optional[Exception] = None
             for idx, extra in enumerate(full_attempts):
-                for stale in CLIPS_DIR.glob(f"{video_id}_full*.part"):
-                    stale.unlink(missing_ok=True)
+                for stale in CLIPS_DIR.glob(f"{video_id}_full*"):
+                    if stale.name.endswith(".part") or re.search(r"\.f\d+\.", stale.name):
+                        stale.unlink(missing_ok=True)
                 opts = {**_base_ydl_opts(), "outtmpl": str(CLIPS_DIR / f"{video_id}_full.%(ext)s"), **extra}
                 try:
                     with yt_dlp.YoutubeDL(opts) as ydl:
-                        if idx > 0:
-                            try:
-                                ydl.cache.remove()
-                            except Exception:
-                                pass
+                        try:
+                            ydl.cache.remove()
+                        except Exception:
+                            pass
                         ydl.download([youtube_url])
                 except Exception as exc:
                     last_err = exc
@@ -397,7 +568,10 @@ def _download_clip_segment_sync(video_id: str, youtube_url: str, start: float, e
                     return full_path
                 full_matches = [
                     m for m in CLIPS_DIR.glob(f"{video_id}_full.*")
-                    if not m.name.endswith(".part") and m.stat().st_size > 10_000
+                    if not m.name.endswith(".part")
+                    and not re.search(r"\.f\d+\.", m.name)
+                    and m.suffix.lower() in (".mp4", ".mkv", ".webm")
+                    and m.stat().st_size > 10_000
                 ]
                 if full_matches:
                     return full_matches[0]
@@ -416,51 +590,93 @@ def _trim_exact_preview_sync(src_path: Path, video_id: str, start: float, end: f
 
     preview_name = f"prev_{video_id}_{int(start * 10)}_{int(end * 10)}.mp4"
     preview_path = CLIPS_DIR / preview_name
-    if preview_path.exists() and preview_path.stat().st_size > 10_000:
+    trim_lock = _get_lock(f"trim_{preview_name}")
+    with trim_lock:
+        if preview_path.exists() and preview_path.stat().st_size > 10_000:
+            return preview_path
+
+        temp_preview = CLIPS_DIR / f".tmp_{preview_name}"
+        temp_preview.unlink(missing_ok=True)
+        cmd = [
+            FFMPEG_EXE,
+            "-y",
+            "-ss",
+            f"{rel_start:.3f}",
+            "-i",
+            str(src_path),
+            "-t",
+            f"{dur:.3f}",
+            "-vf",
+            "scale='min(720,iw)':-2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-crf",
+            "23",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-movflags",
+            "+faststart",
+            "-threads",
+            "0",
+            str(temp_preview),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0 or not temp_preview.exists() or temp_preview.stat().st_size < 10_000:
+            temp_preview.unlink(missing_ok=True)
+            raise RuntimeError(f"FFmpeg preview trim failed: {proc.stderr[-400:]}")
+        temp_preview.replace(preview_path)
         return preview_path
 
-    cmd = [
-        FFMPEG_EXE,
-        "-y",
-        "-ss",
-        f"{rel_start:.3f}",
-        "-i",
-        str(src_path),
-        "-t",
-        f"{dur:.3f}",
-        "-vf",
-        "scale='min(720,iw)':-2",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "ultrafast",
-        "-crf",
-        "23",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "128k",
-        "-movflags",
-        "+faststart",
-        str(preview_path),
-    ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError(f"FFmpeg preview trim failed: {proc.stderr[-400:]}")
-    return preview_path
+
+async def _build_preview_clip(req: PreviewRequest, cache_key: str) -> str:
+    start = max(0.0, float(req.start))
+    end = max(start + 1.0, float(req.end))
+    loop = asyncio.get_running_loop()
+    src_path = await loop.run_in_executor(
+        None, _download_clip_segment_sync, req.video_id, req.youtube_url, start, end, True
+    )
+    prev_path = await loop.run_in_executor(
+        None, _trim_exact_preview_sync, src_path, req.video_id, start, end
+    )
+    url = f"/api/media/clips/{prev_path.name}"
+    cache_set_json(cache_key, url, ttl_seconds=21600)
+    return url
 
 
 async def prepare_preview_clip(req: PreviewRequest) -> str:
-    loop = asyncio.get_running_loop()
-    src_path = await loop.run_in_executor(
-        None, _download_clip_segment_sync, req.video_id, req.youtube_url, req.start, req.end
-    )
-    prev_path = await loop.run_in_executor(
-        None, _trim_exact_preview_sync, src_path, req.video_id, req.start, req.end
-    )
-    return f"/api/media/clips/{prev_path.name}"
+    start = max(0.0, float(req.start))
+    end = max(start + 1.0, float(req.end))
+    cache_key = make_cache_key("preview", req.video_id, round(start, 1), round(end, 1))
+    cached_url = cache_get_json(cache_key)
+    if cached_url:
+        fname = Path(cached_url).name
+        fpath = CLIPS_DIR / fname
+        if fpath.exists() and fpath.stat().st_size > 10_000:
+            return cached_url
+
+    preview_name = f"prev_{req.video_id}_{int(start * 10)}_{int(end * 10)}.mp4"
+    direct_path = CLIPS_DIR / preview_name
+    if direct_path.exists() and direct_path.stat().st_size > 10_000:
+        url = f"/api/media/clips/{direct_path.name}"
+        cache_set_json(cache_key, url, ttl_seconds=21600)
+        return url
+
+    task = _INFLIGHT_PREVIEWS.get(cache_key)
+    if task is None or task.done():
+        task = asyncio.create_task(_build_preview_clip(req, cache_key))
+        _INFLIGHT_PREVIEWS[cache_key] = task
+
+    try:
+        return await asyncio.shield(task)
+    finally:
+        if task.done() and _INFLIGHT_PREVIEWS.get(cache_key) is task:
+            _INFLIGHT_PREVIEWS.pop(cache_key, None)
 
 
 def save_uploaded_audio(content: bytes, ext: str = "webm") -> str:
@@ -470,12 +686,27 @@ def save_uploaded_audio(content: bytes, ext: str = "webm") -> str:
     return audio_id
 
 
+def _sync_job_cache(job: JobStatusResponse) -> None:
+    cache_set_json(f"shortcraft:job:{job.job_id}", job.model_dump(), ttl_seconds=3600)
+
+
+def get_job_status(job_id: str) -> Optional[JobStatusResponse]:
+    job = JOBS.get(job_id)
+    if job:
+        return job
+    cached = cache_get_json(f"shortcraft:job:{job_id}")
+    if cached:
+        return JobStatusResponse(**cached)
+    return None
+
+
 def _render_short_sync(job_id: str, req: RenderRequest) -> None:
     job = JOBS[job_id]
     try:
         job.status = "downloading"
         job.progress = 15
         job.message = "Fetching video segment..."
+        _sync_job_cache(job)
 
         src_path = _download_clip_segment_sync(
             req.video_id, req.youtube_url, req.start, req.end
@@ -484,6 +715,7 @@ def _render_short_sync(job_id: str, req: RenderRequest) -> None:
         job.status = "rendering"
         job.progress = 42
         job.message = "Building multi-language captions & visual polish..."
+        _sync_job_cache(job)
 
         job_work = WORK_DIR / job_id
         job_work.mkdir(parents=True, exist_ok=True)
@@ -491,7 +723,13 @@ def _render_short_sync(job_id: str, req: RenderRequest) -> None:
         speed = max(0.95, min(1.15, float(req.pacing_speed or 1.0)))
 
         generate_ass_subtitles(
-            req.transcript, req.start, req.end, req.caption_style, ass_path, pacing_speed=speed
+            req.transcript,
+            req.start,
+            req.end,
+            req.caption_style,
+            ass_path,
+            pacing_speed=speed,
+            retention_bar=req.retention_bar,
         )
 
         s_buf = max(0.0, int(req.start) - 2)
@@ -500,14 +738,21 @@ def _render_short_sync(job_id: str, req: RenderRequest) -> None:
         raw_dur = max(1.0, req.end - req.start)
         final_dur = raw_dur / speed
 
+        is_4k = req.resolution == "4k"
+        out_w, out_h = (2160, 3840) if is_4k else (1080, 1920)
+
         safe_title = re.sub(r"[^A-Za-z0-9_-]+", "_", req.title).strip("_")[:40] or "shortcraft_clip"
-        out_filename = f"{safe_title}_{job_id[:6]}.mp4"
+        out_filename = f"{safe_title}_{req.resolution}_{job_id[:6]}.mp4"
         out_path = RENDERS_DIR / out_filename
+        thumb_filename = f"{safe_title}_{req.resolution}_{job_id[:6]}.jpg"
+        thumb_path = THUMBS_DIR / thumb_filename
 
         has_subs = (
             req.caption_style.preset != "none"
+            or req.retention_bar != "none"
             or (req.caption_style.show_hook_banner and bool((req.caption_style.hook_banner_text or "").strip()))
             or bool((req.caption_style.watermark_text or "").strip())
+            or bool((req.caption_style.permanent_watermark_text or "").strip())
             or bool((req.caption_style.credit_text or "").strip())
         )
         sub_filter = ",ass=captions.ass" if has_subs else ""
@@ -515,8 +760,8 @@ def _render_short_sync(job_id: str, req: RenderRequest) -> None:
         extra_v_filters = []
         if req.mirror_video:
             extra_v_filters.append("hflip")
-        if req.hd_sharpen:
-            extra_v_filters.append("hqdn3d=1.0:1.0:2.5:2.5,cas=0.42")
+        if req.hd_sharpen and not is_4k:
+            extra_v_filters.append("cas=0.35")
 
         look = req.enhance_look
         if look == "vivid_creator":
@@ -532,41 +777,78 @@ def _render_short_sync(job_id: str, req: RenderRequest) -> None:
         if abs(speed - 1.0) > 0.005:
             extra_v_filters.append(f"setpts=PTS/{speed:.4f}")
 
-        if req.hook_zoom and req.motion_pulse:
-            zoom_expr = "1+0.07*max(0,1-t/2.4)+0.025*(0.5-0.5*cos(t*PI/5))"
+        if req.layout == "original":
+            zoom_expr = None
+        elif req.hook_zoom and req.motion_pulse:
+            zoom_expr = "1+0.07*max(0,1-it/2.4)+0.02*(0.5-0.5*cos(it*PI/5))"
         elif req.hook_zoom:
-            zoom_expr = "1+0.08*max(0,1-t/2.5)"
+            zoom_expr = "1+0.08*max(0,1-it/2.5)"
         elif req.motion_pulse:
-            zoom_expr = "1+0.03*(0.5-0.5*cos(t*PI/5))"
+            zoom_expr = "1+0.025*(0.5-0.5*cos(it*PI/5))"
         else:
             zoom_expr = None
 
         if zoom_expr:
             extra_v_filters.append(
-                f"scale=w='trunc(1080*({zoom_expr})/2)*2':"
-                f"h='trunc(1920*({zoom_expr})/2)*2':eval=frame:flags=lanczos,"
-                "crop=1080:1920"
+                f"fps=30,zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"d=1:s={out_w}x{out_h}:fps=30"
             )
         extra_v_str = ("," + ",".join(extra_v_filters)) if extra_v_filters else ""
 
-        if req.layout == "blur_fit":
+        x_off = max(0.0, min(1.0, req.crop_x_offset))
+        y_off = max(0.0, min(1.0, req.crop_y_offset))
+        f_zoom = max(0.6, min(2.2, float(req.frame_zoom or 1.0)))
+
+        if req.layout == "original":
+            fg_w = max(320, int(round(out_w * f_zoom / 2.0) * 2))
+            fg_h = max(480, int(round(out_h * f_zoom / 2.0) * 2))
+            if f_zoom <= 1.01:
+                base_chain = (
+                    f"[0:v]scale={fg_w}:{fg_h}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                    f"pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1{extra_v_str}[vbase]"
+                )
+            else:
+                base_chain = (
+                    f"[0:v]scale={fg_w}:{fg_h}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                    f"pad=w='max({out_w},iw)':h='max({out_h},ih)':x='(ow-iw)/2':y='(oh-ih)/2':color=black,"
+                    f"crop={out_w}:{out_h}:x='(iw-{out_w})*{x_off:.3f}':y='(ih-{out_h})*{y_off:.3f}',setsar=1{extra_v_str}[vbase]"
+                )
+        elif req.layout == "blur_fit" or f_zoom < 0.99:
+            fg_w = max(320, int(round(out_w * f_zoom / 2.0) * 2))
+            if req.layout == "blur_fit":
+                # Blur at 270x480 proxy then upscale cleanly (~60x faster than 4K gblur with identical visual look)
+                bg_filter = (
+                    f"[bg]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,"
+                    f"gblur=sigma=8,eq=brightness=-0.12,scale={out_w}:{out_h}:flags=fast_bilinear[bgb];"
+                )
+                fg_filter = f"[fg]scale={fg_w}:-2:force_original_aspect_ratio=decrease:flags=bicubic[fgb];"
+            else:
+                # Zoomed-out (<1.0x) in Full Screen mode: subtle dark blurred pad behind zoomed-out frame
+                bg_filter = (
+                    f"[bg]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,"
+                    f"gblur=sigma=6,eq=brightness=-0.35,scale={out_w}:{out_h}:flags=fast_bilinear[bgb];"
+                )
+                fg_filter = f"[fg]scale=-2:{max(480, int(round(out_h * f_zoom / 2.0) * 2))}:flags=bicubic[fgb];"
             base_chain = (
-                "[0:v]split=2[bg][fg];"
-                "[bg]scale=1080:1920:force_original_aspect_ratio=increase,"
-                "crop=1080:1920,gblur=sigma=28,eq=brightness=-0.12[bgb];"
-                "[fg]scale=1080:-2:force_original_aspect_ratio=decrease[fgb];"
-                f"[bgb][fgb]overlay=(W-w)/2:(H-h)/2,setsar=1{extra_v_str}[vbase]"
+                f"[0:v]split=2[bg][fg];"
+                f"{bg_filter}"
+                f"{fg_filter}"
+                f"[bgb][fgb]overlay=x='(W-w)*{x_off:.3f}':y='(H-h)*{y_off:.3f}',"
+                f"crop={out_w}:{out_h},setsar=1{extra_v_str}[vbase]"
             )
         else:
-            x_off = max(0.0, min(1.0, req.crop_x_offset))
+            zw = max(out_w, int(round(out_w * f_zoom / 2.0) * 2))
+            zh = max(out_h, int(round(out_h * f_zoom / 2.0) * 2))
             base_chain = (
-                f"[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
-                f"crop=1080:1920:x='(iw-1080)*{x_off:.3f}':y='(ih-1920)/2',setsar=1{extra_v_str}[vbase]"
+                f"[0:v]scale={zw}:{zh}:force_original_aspect_ratio=increase:flags=bicubic,"
+                f"crop={out_w}:{out_h}:x='(iw-{out_w})*{x_off:.3f}':y='(ih-{out_h})*{y_off:.3f}',setsar=1{extra_v_str}[vbase]"
             )
 
         cmd = [
             FFMPEG_EXE,
             "-y",
+            "-threads",
+            "0",
             "-ss",
             f"{rel_start:.3f}",
             "-i",
@@ -576,21 +858,7 @@ def _render_short_sync(job_id: str, req: RenderRequest) -> None:
         ]
 
         next_input_idx = 1
-        filter_parts = [base_chain]
-
-        if req.retention_bar != "none":
-            bar_hex = req.caption_style.highlight_color.strip().lstrip("#")
-            if not re.fullmatch(r"[0-9A-Fa-f]{6}", bar_hex):
-                bar_hex = "F97316"
-            bar_y = "0" if req.retention_bar == "top" else "H-10"
-            cmd.extend(["-f", "lavfi", "-t", f"{final_dur:.3f}", "-i", f"color=c=#{bar_hex}:s=1080x10:r=30"])
-            bar_idx = next_input_idx
-            next_input_idx += 1
-            filter_parts.append(
-                f"[vbase][{bar_idx}:v]overlay=x='-1080+1080*min(1,t/{final_dur:.3f})':y={bar_y}:shortest=1{sub_filter}[vout]"
-            )
-        else:
-            filter_parts = [f"{base_chain.replace('[vbase]', '')}{sub_filter}[vout]"]
+        filter_parts = [f"{base_chain.replace('[vbase]', '')}{sub_filter}[vout]"]
 
         # Audio pipeline (pacing, voice clarity, loudnorm, and optional commentary voiceover mix)
         has_src_audio = _has_audio_stream(src_path)
@@ -638,49 +906,94 @@ def _render_short_sync(job_id: str, req: RenderRequest) -> None:
             else:
                 audio_map = ["-map", "0:a?"]
 
-        cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "[vout]"])
-        cmd.extend(audio_map)
-        cmd.extend(
-            [
-                "-c:v",
-                "libx264",
-                "-preset",
-                "fast",
-                "-crf",
-                "18",
-                "-profile:v",
-                "high",
-                "-level",
-                "4.2",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "192k",
-                "-movflags",
-                "+faststart",
-                str(out_path),
-            ]
-        )
+        encoder = _detect_hw_encoder()
+        base_cmd = list(cmd)
+        base_cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "[vout]"])
+        base_cmd.extend(audio_map)
+
+        tail_args = [
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            str(out_path),
+        ]
 
         job.progress = 68
-        job.message = "Rendering your finished Short..."
+        enc_label = "GPU" if encoder != "libx264" else "CPU"
+        job.message = f"Rendering {out_w}×{out_h} {'4K UHD' if is_4k else '1080p HD'} MP4 ({enc_label})..."
+        _sync_job_cache(job)
 
-        proc = subprocess.run(cmd, cwd=str(job_work), capture_output=True, text=True)
+        run_cmd = base_cmd + _video_encode_args(encoder, is_4k) + tail_args
+        proc = subprocess.run(run_cmd, cwd=str(job_work), capture_output=True, text=True)
+        if proc.returncode != 0 and encoder != "libx264":
+            # Automatic software fallback if GPU encoder rejects stream parameters
+            out_path.unlink(missing_ok=True)
+            job.message = f"Retrying {out_w}×{out_h} MP4 with CPU encoder..."
+            _sync_job_cache(job)
+            fallback_cmd = base_cmd + _video_encode_args("libx264", is_4k) + tail_args
+            proc = subprocess.run(fallback_cmd, cwd=str(job_work), capture_output=True, text=True)
         if proc.returncode != 0:
             raise RuntimeError(f"FFmpeg render error: {proc.stderr[-600:]}")
 
+        # Generate thumbnail frame from rendered clip
+        job.progress = 88
+        job.message = "Generating thumbnail & syncing storage..."
+        thumb_ss = min(1.5, final_dur * 0.25)
+        subprocess.run(
+            [
+                FFMPEG_EXE, "-y", "-ss", f"{thumb_ss:.2f}",
+                "-i", str(out_path), "-vframes", "1",
+                "-vf", "scale=720:-2", "-q:v", "2", str(thumb_path),
+            ],
+            capture_output=True,
+        )
+
+        uid = req.user_id or "anonymous"
+        local_clip_url = f"/api/media/renders/{out_filename}"
+        local_thumb_url = f"/api/media/thumbs/{thumb_filename}" if thumb_path.exists() else ""
+
+        # Upload original segment, generated clip, and thumbnail to Cloudflare R2 if configured
+        upload_file_to_r2(src_path, f"originals/{uid}/{req.video_id}.mp4", "video/mp4")
+        r2_clip_key, final_clip_url = upload_file_to_r2(
+            out_path, f"clips/{uid}/{out_filename}", "video/mp4", local_clip_url
+        )
+        r2_thumb_key, final_thumb_url = upload_file_to_r2(
+            thumb_path, f"thumbnails/{uid}/{thumb_filename}", "image/jpeg", local_thumb_url
+        )
+
+        if req.user_id:
+            save_clip_metadata_sync(
+                user_id=req.user_id,
+                youtube_video_id=req.video_id,
+                title=req.title,
+                start_sec=req.start,
+                end_sec=req.end,
+                duration_sec=final_dur,
+                resolution=req.resolution,
+                caption_language=req.caption_style.language,
+                r2_clip_key=r2_clip_key,
+                r2_clip_url=final_clip_url,
+                r2_thumbnail_key=r2_thumb_key,
+                r2_thumbnail_url=final_thumb_url,
+                virality_score=req.virality_score,
+            )
+
         job.status = "completed"
         job.progress = 100
-        job.message = "Ready to download!"
+        job.message = f"Ready! ({'4K UHD' if is_4k else '1080p HD'})"
         job.filename = out_filename
-        job.output_url = f"/api/media/renders/{out_filename}"
+        job.output_url = final_clip_url
+        job.thumbnail_url = final_thumb_url or None
+        _sync_job_cache(job)
     except Exception as exc:
         job.status = "failed"
         job.progress = 0
         job.message = "Render failed."
         job.error = str(exc)
+        _sync_job_cache(job)
 
 
 async def start_render_job(req: RenderRequest) -> JobStatusResponse:
@@ -692,8 +1005,10 @@ async def start_render_job(req: RenderRequest) -> JobStatusResponse:
         status="queued",
         progress=5,
         message="Queued for rendering...",
+        resolution=req.resolution,
     )
     JOBS[job_id] = job
+    _sync_job_cache(job)
     loop = asyncio.get_running_loop()
     loop.run_in_executor(RENDER_EXECUTOR, _render_short_sync, job_id, req)
     return job

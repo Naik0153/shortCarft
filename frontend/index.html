@@ -1,131 +1,163 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ShortCraft — Turn YouTube Videos into Ready-to-Share Shorts</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23f97316'><circle cx='12' cy='12' r='10'/></svg>" />
+  <title>ShortCraft.4K — YouTube to 4K Vertical Shorts Maker</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23ff4500'><rect width='24' height='24' rx='6'/><polygon points='9,7 18,12 9,17' fill='white'/></svg>" />
+  <script>
+    (function () {
+      var t = localStorage.getItem("shortcraft_theme");
+      if (t === "light") document.documentElement.classList.remove("dark");
+      else document.documentElement.classList.add("dark");
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=Anton&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Anton&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=10" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Navbar -->
+    <!-- RedVid-Style Clean Matte Header -->
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-logo" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="6" cy="6" r="3"></circle>
-            <circle cx="6" cy="18" r="3"></circle>
-            <line x1="20" y1="4" x2="8.12" y2="15.88"></line>
-            <line x1="14.47" y1="14.48" x2="20" y2="20"></line>
-            <line x1="8.12" y1="8.12" x2="12" y2="12"></line>
-          </svg>
-        </div>
-        <div>
-          <span class="brand-name">ShortCraft</span>
-          <span class="brand-tag">Creator Studio for Vertical Shorts</span>
-        </div>
-      </div>
-
-      <div class="topbar-actions">
-        <div class="status-pill" id="engineStatusPill">
-          <span class="dot"></span>
-          <span>Studio ready</span>
-        </div>
-        <button class="btn btn-ghost" id="openSettingsBtn" type="button">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
-          Preferences
-        </button>
-      </div>
-    </header>
-
-    <!-- Friendly Ingestion Bar -->
-    <section class="hero-bar" id="heroBar">
-      <div class="hero-copy">
-        <h1>Paste a YouTube link to craft engaging Shorts.</h1>
-        <p>We find the strongest moments, reframe them for vertical screens, translate captions into 19 languages, and help you credit &amp; transform clips thoughtfully.</p>
-      </div>
-
-      <form class="ingest-form" id="analyzeForm">
-        <div class="url-row">
-          <div class="url-input-wrap">
-            <svg class="url-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+      <div class="topbar-inner">
+        <a href="/" class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="7 4 20 12 7 20 7 4"></polygon>
             </svg>
-            <input
-              type="text"
-              id="youtubeUrlInput"
-              placeholder="Paste any YouTube link (watch, shorts, live, youtu.be, or video ID)"
-              required
-            />
           </div>
-          <button class="btn btn-primary btn-lg" id="analyzeBtn" type="submit">
-            <span class="btn-label">Find Best Moments</span>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
-              <path d="M5 12h14"></path>
-              <path d="m12 5 7 7-7 7"></path>
+          <div>
+            <span class="brand-name">ShortCraft<span class="brand-accent">.4K</span></span>
+            <span class="brand-tag">YouTube to 4K Vertical Shorts</span>
+          </div>
+        </a>
+
+        <div class="topbar-actions">
+          <a class="btn btn-secondary btn-sm" href="/">Shorts Studio</a>
+          <a class="btn btn-ghost btn-sm" href="/shortsrank">ShortsRank</a>
+          <a class="btn btn-ghost btn-sm" href="/downloader">Downloader</a>
+          <button class="btn btn-ghost btn-sm" id="openSettingsBtn" type="button">Preferences</button>
+
+          <button class="theme-toggle-btn" id="themeToggleBtn" type="button" title="Toggle Dark / Light Mode" aria-label="Toggle Dark / Light Mode">
+            <svg class="sun-icon" id="themeSunIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line>
+              <line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+            <svg class="hidden" id="themeMoonIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
             </svg>
           </button>
         </div>
-
-        <div class="ingest-options">
-          <label class="opt-field">
-            <span>Target Length</span>
-            <select id="lengthPref">
-              <option value="60s" selected>60s Short (50s–60s)</option>
-              <option value="auto">Balanced (22s–59s)</option>
-              <option value="short">Quick Hook (Under 30s)</option>
-              <option value="medium">Story Arc (30s–45s)</option>
-              <option value="long">Deep Dive (45s–60s)</option>
-            </select>
-          </label>
-
-          <label class="opt-field">
-            <span>How Many Clips</span>
-            <select id="maxClips">
-              <option value="3">3 Clips</option>
-              <option value="5" selected>5 Clips</option>
-              <option value="8">8 Clips</option>
-              <option value="10">10 Clips</option>
-            </select>
-          </label>
-
-          <label class="opt-field">
-            <span>Divide &amp; Order</span>
-            <select id="clipOrderSelect">
-              <option value="virality" selected>Best Moments First</option>
-              <option value="chronological">Story Order (Start → End)</option>
-              <option value="sequential">Sequential Split (Part 1, 2, 3…)</option>
-              <option value="heatmap">Most Replayed Peaks First</option>
-            </select>
-          </label>
-
-          <label class="opt-field opt-topic">
-            <span>Focus on a Topic (Optional)</span>
-            <input type="text" id="topicFilter" placeholder="e.g. morning routine, mindset, design..." />
-          </label>
-        </div>
-      </form>
-
-      <div class="analyze-progress hidden" id="analyzeProgress">
-        <div class="spinner"></div>
-        <div>
-          <strong>Reading transcript &amp; audience replay moments...</strong>
-          <p>Checking video license, finding natural hooks, and building your editable script.</p>
-        </div>
       </div>
+    </header>
 
-      <div class="error-banner hidden" id="analyzeError"></div>
+    <!-- RedVid-Style Centered Hero & URL Card -->
+    <section class="hero-section" id="heroBar">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="hero-inner">
+        <div class="hero-copy">
+          <h1>YouTube to <span class="brand-accent">4K Shorts</span></h1>
+          <p>Paste any YouTube URL to extract viral 60s moments, translate captions into 19 languages, frame zoom/pan live, and export 4K UHD MP4s.</p>
+        </div>
+
+        <form class="hero-form-card" id="analyzeForm">
+          <div class="url-row">
+            <div class="url-input-wrap">
+              <svg class="url-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+              </svg>
+              <input
+                type="text"
+                id="youtubeUrlInput"
+                placeholder="Paste YouTube link here (watch, shorts, live, youtu.be, or ID)..."
+                required
+              />
+              <button class="paste-btn" id="pasteUrlBtn" type="button" title="Paste from clipboard">Paste</button>
+            </div>
+            <button class="btn btn-primary btn-lg" id="analyzeBtn" type="submit">
+              <span class="btn-label">Craft Shorts</span>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <path d="M5 12h14"></path>
+                <path d="m12 5 7 7-7 7"></path>
+              </svg>
+            </button>
+          </div>
+
+          <div class="ingest-options">
+            <label class="opt-field">
+              <span>Target Length</span>
+              <select id="lengthPref">
+                <option value="60s" selected>60s Short (50s–60s)</option>
+                <option value="auto">Balanced (22s–59s)</option>
+                <option value="short">Quick Hook (Under 30s)</option>
+                <option value="medium">Story Arc (30s–45s)</option>
+                <option value="long">Deep Dive (45s–60s)</option>
+              </select>
+            </label>
+
+            <label class="opt-field">
+              <span>How Many Clips</span>
+              <select id="maxClips">
+                <option value="3">3 Clips</option>
+                <option value="5" selected>5 Clips</option>
+                <option value="8">8 Clips</option>
+                <option value="10">10 Clips</option>
+              </select>
+            </label>
+
+            <label class="opt-field">
+              <span>Divide &amp; Order</span>
+              <select id="clipOrderSelect">
+                <option value="virality" selected>Best Moments First</option>
+                <option value="chronological">Story Order (Start → End)</option>
+                <option value="sequential">Sequential Split (Part 1, 2, 3…)</option>
+                <option value="heatmap">Most Replayed Peaks First</option>
+              </select>
+            </label>
+
+            <label class="opt-field opt-topic">
+              <span>Focus Topic (Optional)</span>
+              <input type="text" id="topicFilter" placeholder="e.g. mindset, coding, hooks..." />
+            </label>
+          </div>
+        </form>
+
+        <p class="hero-terms">Free &amp; open studio · Instant 4K vertical Shorts, 19-language captions, and GPU exports.</p>
+
+        <!-- RedVid-Style Supported Modes / Quick Presets Bar -->
+        <div class="support-pills-wrap" id="quickPillsBar">
+          <span class="support-label">We support:</span>
+          <button type="button" class="platform-pill active" data-preset-action="mode-watch">YouTube Watch</button>
+          <button type="button" class="platform-pill" data-preset-action="mode-shorts">YouTube Shorts</button>
+          <button type="button" class="platform-pill" data-preset-action="mode-live">Live Streams</button>
+          <button type="button" class="platform-pill" data-preset-action="res-4k">4K UHD (2160×3840)</button>
+          <button type="button" class="platform-pill" data-preset-action="res-1080p">1080p Fast GPU</button>
+          <button type="button" class="platform-pill" data-preset-action="sample">Try Sample Link</button>
+        </div>
+
+        <div class="analyze-progress hidden" id="analyzeProgress">
+          <div class="spinner"></div>
+          <div>
+            <strong>Reading transcript &amp; audience replay moments...</strong>
+            <p>Checking video license, finding natural hooks, and building your editable script.</p>
+          </div>
+        </div>
+
+        <div class="error-banner hidden" id="analyzeError"></div>
+      </div>
     </section>
 
-    <!-- Main Studio Workspace -->
+    <!-- Main Studio Workspace (Appears when a video is analyzed) -->
     <main class="studio hidden" id="studioWorkspace">
       <!-- Video Summary & License Strip -->
       <section class="source-strip">
@@ -165,7 +197,7 @@
                 <option value="heatmap">Sort: Replay</option>
                 <option value="duration">Sort: Length</option>
               </select>
-              <button class="btn btn-secondary btn-xs" id="batchExportBtn" type="button" title="Export Top 3 Clips with current look">
+              <button class="btn btn-secondary btn-xs" id="batchExportBtn" type="button" title="Export Top 3 Clips">
                 Export Top 3
               </button>
             </div>
@@ -202,29 +234,23 @@
                 <button class="btn btn-primary" id="loadPreviewBtn" type="button">Load Preview</button>
               </div>
 
-              <!-- Progress Bar -->
               <div class="retention-bar-overlay pos-top" id="retentionBarOverlay">
                 <div class="retention-bar-fill" id="retentionBarFill"></div>
               </div>
 
-              <!-- Source Attribution Pill -->
               <div class="credit-overlay hidden" id="creditOverlay">Source: @Creator</div>
-
-              <!-- Hook Headline -->
+              <div class="permanent-watermark-overlay" id="permanentWatermarkOverlay">Made with ShortCraft</div>
               <div class="hook-banner-overlay hidden" id="hookBannerOverlay">Hook Headline</div>
 
-              <!-- Animated Captions + Optional Bilingual Line -->
               <div class="caption-stack pos-bottom" id="captionStack">
                 <div class="caption-overlay preset-opus_classic" id="captionOverlay"></div>
                 <div class="bilingual-sub-overlay hidden" id="bilingualSubOverlay"></div>
               </div>
 
-              <!-- Creator Handle -->
               <div class="watermark-overlay hidden" id="watermarkOverlay">@yourhandle</div>
             </div>
           </div>
 
-          <!-- Controls -->
           <div class="player-controls">
             <button class="icon-btn" id="playPauseBtn" type="button" title="Play / Pause">
               <svg id="playIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
@@ -248,18 +274,25 @@
           </div>
 
           <div class="export-bar">
+            <div class="export-quality-row">
+              <label for="exportResolutionSelect">Export Quality</label>
+              <select id="exportResolutionSelect">
+                <option value="4k" selected>4K UHD (2160×3840)</option>
+                <option value="1080p">1080p HD (1080×1920)</option>
+              </select>
+            </div>
             <button class="btn btn-export" id="exportClipBtn" type="button">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              Save Vertical Short (MP4)
+              Save 4K Vertical Short
             </button>
           </div>
         </section>
 
-        <!-- Column 3: Humanized 4-Tab Studio -->
+        <!-- Column 3: 4-Tab Studio -->
         <aside class="panel inspector-panel">
           <div class="tabs-nav">
             <button class="tab-btn active" data-tab="styleTab" type="button">Captions</button>
@@ -268,9 +301,8 @@
             <button class="tab-btn" data-tab="socialTab" type="button">Post Copy</button>
           </div>
 
-          <!-- Tab 1: Multi-Language Captions & Look -->
+          <!-- Tab 1: Multi-Language Captions & Framing -->
           <div class="tab-pane active" id="styleTab">
-            <!-- Multi-Language Captions Box -->
             <div class="lang-box">
               <div class="label-row">
                 <label class="group-label">Caption Language (19 Languages)</label>
@@ -306,20 +338,51 @@
               </label>
             </div>
 
-            <div class="control-group">
-              <label class="group-label">Screen Framing</label>
+            <div class="control-group framing-box">
+              <label class="group-label">Screen Framing (Zoom &amp; Position)</label>
               <div class="segmented-control" id="layoutControl">
                 <button type="button" class="seg-btn active" data-layout="crop_9_16">Full Screen (9:16)</button>
                 <button type="button" class="seg-btn" data-layout="blur_fit">Fit + Soft Blur</button>
+                <button type="button" class="seg-btn" data-layout="original">Original Scale</button>
               </div>
-            </div>
 
-            <div class="control-group" id="cropOffsetGroup">
-              <div class="label-row">
-                <label class="group-label">Speaker Position</label>
-                <span class="val-readout" id="cropOffsetVal">Center (50%)</span>
+              <div class="framing-sub" style="margin-top:11px;">
+                <div class="label-row">
+                  <span class="mini-label">Zoom In / Out</span>
+                  <div class="nudge-group">
+                    <button type="button" class="nudge-btn" id="zoomOutBtn" title="Zoom Out">−</button>
+                    <button type="button" class="nudge-btn" id="zoomResetBtn" title="Reset Zoom">1.00×</button>
+                    <button type="button" class="nudge-btn" id="zoomInBtn" title="Zoom In">+</button>
+                  </div>
+                </div>
+                <input type="range" id="frameZoomSlider" min="0.6" max="2.2" step="0.05" value="1.0" />
               </div>
-              <input type="range" id="cropOffsetSlider" min="0" max="1" step="0.02" value="0.5" />
+
+              <div class="framing-sub" id="cropOffsetGroup" style="margin-top:9px;">
+                <div class="label-row">
+                  <span class="mini-label">Left / Right (X)</span>
+                  <div class="nudge-group">
+                    <button type="button" class="nudge-btn pan-x-btn" data-x="0">Left</button>
+                    <button type="button" class="nudge-btn pan-x-btn" data-x="0.5">Center</button>
+                    <button type="button" class="nudge-btn pan-x-btn" data-x="1">Right</button>
+                    <span class="val-readout" id="cropOffsetVal" style="margin-left:4px;">50%</span>
+                  </div>
+                </div>
+                <input type="range" id="cropOffsetSlider" min="0" max="1" step="0.02" value="0.5" />
+              </div>
+
+              <div class="framing-sub" style="margin-top:9px;">
+                <div class="label-row">
+                  <span class="mini-label">Up / Down (Y)</span>
+                  <div class="nudge-group">
+                    <button type="button" class="nudge-btn pan-y-btn" data-y="0">Top</button>
+                    <button type="button" class="nudge-btn pan-y-btn" data-y="0.5">Mid</button>
+                    <button type="button" class="nudge-btn pan-y-btn" data-y="1">Bottom</button>
+                    <span class="val-readout" id="cropYOffsetVal" style="margin-left:4px;">50%</span>
+                  </div>
+                </div>
+                <input type="range" id="cropYOffsetSlider" min="0" max="1" step="0.02" value="0.5" />
+              </div>
             </div>
 
             <div class="control-group">
@@ -412,14 +475,52 @@
             <div class="control-group hook-banner-box">
               <label class="checkbox-label">
                 <input type="checkbox" id="hookBannerToggle" />
-                <span>Add top headline card</span>
+                <span>Add headline card</span>
               </label>
-              <input
-                type="text"
-                id="hookBannerInput"
-                class="hidden"
-                placeholder="Write a short headline..."
-              />
+              <div id="hookBannerOptions" class="hidden" style="margin-top:9px;">
+                <input type="text" id="hookBannerInput" placeholder="Write a short headline..." />
+                <div class="control-row-2" style="margin-top:9px;">
+                  <div>
+                    <span class="mini-label">Position</span>
+                    <select id="hookBannerPosition">
+                      <option value="top" selected>Top</option>
+                      <option value="center">Middle</option>
+                      <option value="bottom">Bottom</option>
+                    </select>
+                  </div>
+                  <div>
+                    <span class="mini-label">Card Style</span>
+                    <select id="hookBannerStyle">
+                      <option value="solid_card" selected>Solid Card</option>
+                      <option value="dark_glass">Dark Glass</option>
+                      <option value="accent_pill">Accent Pill</option>
+                      <option value="bold_outline">Bold Outline</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="control-row-2" style="margin-top:9px;">
+                  <div>
+                    <div class="label-row">
+                      <span class="mini-label">Scale</span>
+                      <span class="val-readout" id="hookBannerScaleVal">1.00×</span>
+                    </div>
+                    <input type="range" id="hookBannerScaleSlider" min="0.6" max="1.6" step="0.05" value="1.0" />
+                  </div>
+                  <div>
+                    <span class="mini-label">Colors</span>
+                    <div class="color-pair">
+                      <label title="Card Background">
+                        <span>Bg</span>
+                        <input type="color" id="hookBannerBgPicker" value="#ffffff" />
+                      </label>
+                      <label title="Headline Text">
+                        <span>Text</span>
+                        <input type="color" id="hookBannerColorPicker" value="#111111" />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -437,9 +538,94 @@
               <input type="text" id="creditInput" placeholder="Source: @OriginalChannel" />
             </div>
 
-            <div class="control-group">
+            <div class="overlay-custom-box">
               <label class="group-label">Your Creator Handle</label>
               <input type="text" id="watermarkInput" placeholder="@yourhandle (optional)" />
+              <div class="control-row-2" style="margin-top:9px;">
+                <div>
+                  <span class="mini-label">Position</span>
+                  <select id="watermarkPosition">
+                    <option value="bottom_center" selected>Bottom Center</option>
+                    <option value="top_left">Top Left</option>
+                    <option value="top_center">Top Center</option>
+                    <option value="top_right">Top Right</option>
+                    <option value="bottom_left">Bottom Left</option>
+                    <option value="bottom_right">Bottom Right</option>
+                    <option value="center">Middle Center</option>
+                  </select>
+                </div>
+                <div>
+                  <span class="mini-label">Handle Style</span>
+                  <select id="watermarkStyle">
+                    <option value="clean" selected>Clean Text</option>
+                    <option value="pill">Dark Pill</option>
+                    <option value="neon">Neon Glow</option>
+                    <option value="bold_outline">Bold Outline</option>
+                  </select>
+                </div>
+              </div>
+              <div class="control-row-2" style="margin-top:9px;">
+                <div>
+                  <div class="label-row">
+                    <span class="mini-label">Scale</span>
+                    <span class="val-readout" id="watermarkScaleVal">1.00×</span>
+                  </div>
+                  <input type="range" id="watermarkScaleSlider" min="0.6" max="2.0" step="0.05" value="1.0" />
+                </div>
+                <div>
+                  <span class="mini-label">Color</span>
+                  <div class="color-pair">
+                    <label title="Handle Text Color">
+                      <span>Text</span>
+                      <input type="color" id="watermarkColorPicker" value="#ffffff" />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="watermark-policy-box" id="watermarkPolicyBox">
+              <div class="label-row">
+                <label class="checkbox-label" style="margin:0;">
+                  <input type="checkbox" id="removeWatermarkToggle" />
+                  <span>Remove "Made with ShortCraft" Watermark</span>
+                </label>
+                <span class="badge badge-emerald" id="watermarkPlanTag">Unlocked</span>
+              </div>
+              <p class="watermark-policy-hint" id="watermarkPolicyHint">
+                Customize the ShortCraft watermark position, scale, and style below, or check above to remove it.
+              </p>
+              <div id="permWatermarkControls" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+                <div class="control-row-2">
+                  <div>
+                    <span class="mini-label">Watermark Position</span>
+                    <select id="permWatermarkPosition">
+                      <option value="top_right" selected>Top Right</option>
+                      <option value="top_left">Top Left</option>
+                      <option value="top_center">Top Center</option>
+                      <option value="bottom_left">Bottom Left</option>
+                      <option value="bottom_center">Bottom Center</option>
+                      <option value="bottom_right">Bottom Right</option>
+                    </select>
+                  </div>
+                  <div>
+                    <span class="mini-label">Watermark Style</span>
+                    <select id="permWatermarkStyle">
+                      <option value="pill" selected>Dark Pill</option>
+                      <option value="minimal">Minimal Text</option>
+                      <option value="outline">Bold Outline</option>
+                      <option value="accent">Accent Pill</option>
+                    </select>
+                  </div>
+                </div>
+                <div style="margin-top:8px;">
+                  <div class="label-row">
+                    <span class="mini-label">Watermark Scale</span>
+                    <span class="val-readout" id="permWatermarkScaleVal">1.00×</span>
+                  </div>
+                  <input type="range" id="permWatermarkScaleSlider" min="0.6" max="2.0" step="0.05" value="1.0" />
+                </div>
+              </div>
             </div>
 
             <div class="pro-fx-box">
@@ -476,14 +662,14 @@
 
               <label class="checkbox-label" style="margin-bottom:8px;">
                 <input type="checkbox" id="hdSharpenToggle" checked />
-                <span>HD Detail Sharpening &amp; Denoise</span>
+                <span>4K Detail Sharpening &amp; Clarity</span>
               </label>
               <label class="checkbox-label" style="margin-bottom:8px;">
-                <input type="checkbox" id="motionPulseToggle" checked />
-                <span>Engagement Zoom Pulse (Keep Viewers Locked)</span>
+                <input type="checkbox" id="motionPulseToggle" />
+                <span>Engagement Zoom Pulse</span>
               </label>
               <label class="checkbox-label" style="margin-bottom:8px;">
-                <input type="checkbox" id="hookZoomToggle" checked />
+                <input type="checkbox" id="hookZoomToggle" />
                 <span>Smooth Opening Zoom (First 2.5s)</span>
               </label>
               <label class="checkbox-label" style="margin-bottom:8px;">
@@ -583,6 +769,302 @@
         </aside>
       </div>
     </main>
+
+    <!-- RedVid-Style Landing Showcase Bands -->
+    <div class="rv-landing" id="landingShowcase">
+      <!-- Band 1: Why Choose ShortCraft.4K (Sticky Left + 2x2 Grid) -->
+      <section class="rv-band rv-band-alt" id="features">
+        <div class="container-xl rv-why-split">
+          <div class="rv-why-sticky">
+            <h2 class="rv-section-title">Why choose <span class="brand-accent">ShortCraft.4K</span>?</h2>
+            <p class="rv-section-sub">
+              Turn any long-form YouTube video into ready-to-post vertical Shorts with crisp audio, animated multi-language captions, and exact zoom/pan framing.
+            </p>
+            <ul class="rv-check-list">
+              <li><span class="rv-check-icon">✓</span><span>Renders true 4K (2160×3840) &amp; 1080p HD MP4</span></li>
+              <li><span class="rv-check-icon">✓</span><span>19-language translation &amp; dual bilingual subtitles</span></li>
+              <li><span class="rv-check-icon">✓</span><span>No sign-in or credit limits · Full framing &amp; overlays</span></li>
+            </ul>
+          </div>
+
+          <div class="rv-grid-2x2">
+            <article class="rv-feature-card">
+              <div class="rv-icon-soft">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                  <path d="M8 21h8M12 17v4"></path>
+                </svg>
+              </div>
+              <h3>4K UHD Vertical Export</h3>
+              <p>Downloads highest-quality YouTube segments, merges audio cleanly, and renders crisp 2160×3840 Shorts.</p>
+            </article>
+
+            <article class="rv-feature-card">
+              <div class="rv-icon-soft">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <path d="m21 21-4.3-4.3M11 8v6M8 11h6"></path>
+                </svg>
+              </div>
+              <h3>Live Zoom &amp; X/Y Pan</h3>
+              <p>Zoom in/out (0.60×–2.20×) and pan left, right, up, or down in real time with Fit + Soft Blur framing.</p>
+            </article>
+
+            <article class="rv-feature-card">
+              <div class="rv-icon-soft">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                </svg>
+              </div>
+              <h3>GPU-Accelerated Speed</h3>
+              <p>Auto-detected GPU encoding, proxy blur rendering, and Redis caching keep previews and exports fast.</p>
+            </article>
+
+            <article class="rv-feature-card">
+              <div class="rv-icon-soft">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+              </div>
+              <h3>Fair-Use &amp; Audio Remix</h3>
+              <p>Record or upload voice commentary, duck background volume, add source attribution, and normalize loudness.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 2: How It Works (3 Circular Steps) -->
+      <section class="rv-band" id="how-it-works">
+        <div class="container-lg">
+          <div class="rv-center-head">
+            <h2 class="rv-section-title">How it works</h2>
+            <p class="rv-section-sub">Go from a YouTube link to polished 4K vertical Shorts in three simple steps.</p>
+          </div>
+
+          <div class="rv-steps-grid">
+            <div class="rv-step-item">
+              <div class="rv-step-circle">
+                <span class="rv-step-num">1</span>
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                </svg>
+              </div>
+              <h3>Copy &amp; Paste Link</h3>
+              <p>Copy any YouTube Watch, Shorts, or Live URL and click the Paste button in the top bar.</p>
+            </div>
+
+            <div class="rv-step-item">
+              <div class="rv-step-circle">
+                <span class="rv-step-num">2</span>
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="7" y="2" width="10" height="20" rx="2"></rect>
+                  <path d="M11 18h2"></path>
+                </svg>
+              </div>
+              <h3>Frame, Caption &amp; Remix</h3>
+              <p>Pick a ranked 60s moment, zoom/pan framing, translate captions, and preview live in 9:16.</p>
+            </div>
+
+            <div class="rv-step-item">
+              <div class="rv-step-circle">
+                <span class="rv-step-num">3</span>
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+              </div>
+              <h3>Download 4K MP4</h3>
+              <p>Choose 4K UHD or 1080p HD, render with GPU speed, and download MP4 + thumbnail right away.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 3: All-in-One Creator Studio (Solid Orange Icon Squares) -->
+      <section class="rv-band rv-band-alt" id="all-in-one">
+        <div class="container-xl">
+          <div class="rv-center-head">
+            <h2 class="rv-section-title">All-in-One <span class="brand-accent">Shorts Studio</span></h2>
+            <p class="rv-section-sub">Built for YouTube creators, editors, and teams publishing daily Shorts, Reels, and TikToks.</p>
+          </div>
+
+          <div class="rv-grid-2x2">
+            <article class="rv-feature-card">
+              <div class="rv-icon-solid">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <path d="M3 3v18h18"></path>
+                  <path d="m19 9-5 5-4-4-3 3"></path>
+                </svg>
+              </div>
+              <h3>Replay Heatmap &amp; Divide Order</h3>
+              <p>Sort moments by Virality Score, Replay Peaks, Story Order, or Sequential Split Parts (Part 1, 2, 3…).</p>
+            </article>
+
+            <article class="rv-feature-card">
+              <div class="rv-icon-solid">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                </svg>
+              </div>
+              <h3>19-Language &amp; Bilingual Captions</h3>
+              <p>Translate scripts into Hindi, Spanish, Arabic, Japanese, Tamil, and 14 more languages with dual subtitles.</p>
+            </article>
+
+            <article class="rv-feature-card">
+              <div class="rv-icon-solid">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"></path>
+                </svg>
+              </div>
+              <h3>Voice Commentary &amp; Audio Polish</h3>
+              <p>Record directly from your mic or upload narration with auto-ducking, voice clarity, and -14 LUFS loudness.</p>
+            </article>
+
+            <article class="rv-feature-card">
+              <div class="rv-icon-solid">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                  <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                  <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                  <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                </svg>
+              </div>
+              <h3>Batch Top-3 Export &amp; Cloud Library</h3>
+              <p>Queue the top 3 clips simultaneously and download exported MP4s + thumbnails anytime right from the studio.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 4: FAQ Accordion -->
+      <section class="rv-band" id="faq">
+        <div class="container-md">
+          <div class="rv-center-head">
+            <h2 class="rv-section-title">Frequently Asked Questions</h2>
+            <p class="rv-section-sub">Everything you need to know about 4K exports, watermarks, ShortsRank, and fair use.</p>
+          </div>
+
+          <div class="rv-faq-list">
+            <details class="rv-faq-item" open>
+              <summary>What tools are included in ShortCraft.4K?</summary>
+              <p>ShortCraft includes the YouTube to 4K Shorts Studio (/), ShortsRank Top-5 Countdown &amp; Facts Studio (/shortsrank), and ShortCraft Downloader (/downloader) supporting 8 platforms.</p>
+            </details>
+
+            <details class="rv-faq-item">
+              <summary>Can I customize or remove the ShortCraft watermark?</summary>
+              <p>Yes. Inside the Safety &amp; Remix tab, you can change the watermark's position, scale, and style, or check "Remove Made with ShortCraft Watermark" for clean unbranded 4K exports.</p>
+            </details>
+
+            <details class="rv-faq-item">
+              <summary>Can I zoom, pan, and adjust framing for wide 16:9 videos?</summary>
+              <p>Yes. Inside the Captions tab, switch between Full Screen (9:16) and Fit + Soft Blur, zoom from 0.60× to 2.20×, and pan Left / Right (X) and Top / Bottom (Y) with live preview sync.</p>
+            </details>
+
+            <details class="rv-faq-item">
+              <summary>Does ShortCraft work on mobile and desktop browsers?</summary>
+              <p>Yes. The studio, live 9:16 preview player, script editor, ShortsRank timeline, and direct MP4 attachment downloads work smoothly across desktop and mobile browsers in both Dark and Light mode.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- RedVid-Style Gradient Footer -->
+      <footer class="rv-footer">
+        <div class="rv-footer-line" aria-hidden="true"></div>
+        <div class="container-lg">
+          <div class="rv-footer-grid">
+            <div class="rv-footer-col">
+              <a href="/" class="brand" style="margin-bottom:10px;">
+                <div class="brand-logo" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                    <polygon points="7 4 20 12 7 20 7 4"></polygon>
+                  </svg>
+                </div>
+                <div>
+                  <span class="brand-name">ShortCraft<span class="brand-accent">.4K</span></span>
+                </div>
+              </a>
+              <p class="rv-section-sub" style="font-size:0.84rem;">
+                Craft 4K vertical Shorts from any YouTube link with smart framing, multi-language captions, and cloud storage.
+              </p>
+              <button class="rv-lang-btn" id="footerLangBtn" type="button">
+                <span>🌐</span>
+                <span id="footerLangLabel">Caption: English</span>
+                <span>▾</span>
+              </button>
+            </div>
+
+            <div class="rv-footer-col rv-footer-highlight">
+              <h4>• Studio Tools</h4>
+              <ul class="rv-footer-links">
+                <li><a href="#heroBar">YouTube to 4K Shorts</a></li>
+                <li><a href="/shortsrank">ShortsRank Ranking Studio</a></li>
+                <li><a href="/downloader">ShortCraft Downloader (8 Sites)</a></li>
+                <li><a href="#features">Live Zoom &amp; Pan Framing</a></li>
+                <li><a href="#all-in-one">19-Language Captions</a></li>
+                <li><a href="#all-in-one">Voiceover &amp; Fair-Use Remix</a></li>
+              </ul>
+            </div>
+
+            <div class="rv-footer-col">
+              <h4>Supported Links</h4>
+              <ul class="rv-footer-links">
+                <li><a href="#heroBar">youtube.com/watch</a></li>
+                <li><a href="#heroBar">youtube.com/shorts</a></li>
+                <li><a href="#heroBar">youtu.be short links</a></li>
+                <li><a href="#heroBar">YouTube Live Replays</a></li>
+              </ul>
+            </div>
+
+            <div class="rv-footer-col">
+              <h4>Quick Navigation</h4>
+              <ul class="rv-footer-links">
+                <li><a href="/">Shorts Studio (4K)</a></li>
+                <li><a href="/shortsrank">ShortsRank Studio</a></li>
+                <li><a href="/downloader">Media Downloader</a></li>
+                <li><a href="#faq">FAQ &amp; Fair Use</a></li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rv-footer-bottom">
+            <span>ShortCraft.4K respects creator copyright and is not affiliated with YouTube or Google LLC.</span>
+            <span>© 2026 ShortCraft.4K · 4K Vertical Shorts Studio</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Language Quick-Select Modal (Adapted from RedVid Footer Modal) -->
+  <div class="modal-backdrop hidden" id="langModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Select Caption Language</h3>
+        <button class="icon-btn" id="closeLangModalBtn" type="button">✕</button>
+      </div>
+      <p class="modal-desc">Choose your default Shorts caption language (translates automatically inside the Studio).</p>
+      <div class="lang-grid" id="langModalGrid">
+        <button type="button" class="lang-choice-btn active" data-lang="en">English</button>
+        <button type="button" class="lang-choice-btn" data-lang="es">Español</button>
+        <button type="button" class="lang-choice-btn" data-lang="hi">हिन्दी (Hindi)</button>
+        <button type="button" class="lang-choice-btn" data-lang="fr">Français</button>
+        <button type="button" class="lang-choice-btn" data-lang="de">Deutsch</button>
+        <button type="button" class="lang-choice-btn" data-lang="pt">Português</button>
+        <button type="button" class="lang-choice-btn" data-lang="ar">العربية</button>
+        <button type="button" class="lang-choice-btn" data-lang="ja">日本語</button>
+        <button type="button" class="lang-choice-btn" data-lang="ko">한국어</button>
+        <button type="button" class="lang-choice-btn" data-lang="zh-CN">简体中文</button>
+        <button type="button" class="lang-choice-btn" data-lang="id">Bahasa</button>
+        <button type="button" class="lang-choice-btn" data-lang="tr">Türkçe</button>
+        <button type="button" class="lang-choice-btn" data-lang="ru">Русский</button>
+        <button type="button" class="lang-choice-btn" data-lang="it">Italiano</button>
+        <button type="button" class="lang-choice-btn" data-lang="ta">தமிழ் (Tamil)</button>
+      </div>
+    </div>
   </div>
 
   <!-- Preferences Modal -->
@@ -619,7 +1101,7 @@
   <div class="modal-backdrop hidden" id="exportModal">
     <div class="modal-card modal-export">
       <div class="modal-head">
-        <h3 id="exportModalTitle">Saving Your Short...</h3>
+        <h3 id="exportModalTitle">Saving Your 4K Short...</h3>
         <button class="icon-btn" id="closeExportBtn" type="button">✕</button>
       </div>
 
@@ -627,7 +1109,7 @@
         <div class="progress-track">
           <div class="progress-fill" id="renderProgressBar" style="width: 8%"></div>
         </div>
-        <p class="render-status-text" id="renderStatusText">Preparing video...</p>
+        <p class="render-status-text" id="renderStatusText">Preparing 4K render...</p>
       </div>
 
       <div class="hidden" id="exportDoneView">
@@ -636,7 +1118,7 @@
         </div>
         <div class="modal-actions">
           <a class="btn btn-primary btn-lg" id="downloadMp4Link" href="#" download>
-            Download MP4
+            Download 4K MP4
           </a>
         </div>
       </div>
@@ -652,11 +1134,11 @@
         <h3>Exporting Top 3 Shorts</h3>
         <button class="icon-btn" id="closeBatchBtn" type="button">✕</button>
       </div>
-      <p class="modal-desc">Rendering your top clips using your active caption language, framing, and safety settings.</p>
+      <p class="modal-desc">Rendering your top clips using your active quality, caption language, framing, and safety settings.</p>
       <div id="batchJobsList" class="batch-jobs-list"></div>
     </div>
   </div>
 
-  <script src="/app.js"></script>
+  <script src="/app.js?v=10"></script>
 </body>
 </html>

@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShortsRank — ShortCraft.4K Vertical Ranking Studio</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23ff4500'><rect width='24' height='24' rx='6'/><polygon points='9,7 18,12 9,17' fill='white'/></svg>" />
+  <script>
+    (function () {
+      var t = localStorage.getItem("shortcraft_theme");
+      if (t === "light") document.documentElement.classList.remove("dark");
+      else document.documentElement.classList.add("dark");
+    })();
+  </script>
+  <meta name="description" content="Create vertical Top-N ranking and facts Shorts with AI narration, karaoke captions, hook titles, countdown overlays, and 1080x1920 MP4 export." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@700;900&family=Bebas+Neue&family=IBM+Plex+Mono:wght@500;600;700&family=Inter:wght@400;500;600;700;800&family=Rubik:wght@700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/shortsrank.css?v=2" />
+</head>
+<body>
+  <div class="sr-shell">
+    <!-- Top Header (Matches Shorts Studio) -->
+    <header class="sr-topbar">
+      <div class="sr-topbar-left">
+        <a href="/shortsrank" class="sr-brand">
+          <div class="sr-brand-logo" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="7 4 20 12 7 20 7 4"></polygon>
+            </svg>
+          </div>
+          <div>
+            <span class="sr-brand-name">ShortCraft<span class="sr-brand-accent">.4K</span></span>
+            <span class="sr-brand-tag">ShortsRank · Top-N Ranking Studio</span>
+          </div>
+        </a>
+      </div>
+
+      <div class="sr-topbar-center" id="srTopMeta">0 clips · 0:00 · 1080×1920 · fast FFmpeg render</div>
+
+      <div class="sr-topbar-right">
+        <a href="/" class="sr-btn sr-btn-ghost sr-btn-sm">Shorts Studio</a>
+        <a href="/shortsrank" class="sr-btn sr-btn-active-nav sr-btn-sm">ShortsRank</a>
+        <a href="/downloader" class="sr-btn sr-btn-ghost sr-btn-sm">Downloader</a>
+        <button type="button" class="sr-btn sr-btn-sm" id="srLoadDemoBtn">Load Top 5 Demo</button>
+        <button type="button" class="sr-btn sr-btn-primary sr-btn-sm" id="srRenderBtn" disabled>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          <span>Render MP4</span>
+        </button>
+        <button class="sr-theme-btn" id="srThemeToggleBtn" type="button" title="Toggle Dark / Light Mode" aria-label="Toggle Dark / Light Mode">
+          <svg id="srThemeSunIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg hidden id="srThemeMoonIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 3-Column Studio Workspace -->
+    <main class="sr-workspace">
+      <!-- Left Panel (360px) -->
+      <aside class="sr-pane">
+        <div class="sr-tabs-wrap">
+          <div class="sr-tabs" role="tablist">
+            <button type="button" class="sr-tab is-active" data-left-tab="script">Script &amp; voice</button>
+            <button type="button" class="sr-tab" data-left-tab="media">Media</button>
+            <button type="button" class="sr-tab" data-left-tab="ranking">Ranking</button>
+          </div>
+        </div>
+
+        <div class="sr-pane-body">
+          <!-- Tab 1: Script & Voice -->
+          <section class="sr-tab-panel is-active" data-left-panel="script">
+            <div class="sr-section">
+              <span class="sr-label">SCRIPT</span>
+              <p class="sr-help">The word-for-word narration. Captions and clip timing derive from it.</p>
+              <textarea id="srScriptInput" class="sr-textarea" maxlength="5000" placeholder="Every airplane window has a tiny hole in it. And it is not a manufacturing mistake"></textarea>
+              <div class="sr-sublabel" id="srScriptStats">0 words · ~0:00 spoken · 0/5000</div>
+            </div>
+
+            <div class="sr-section">
+              <span class="sr-label">VOICEOVER</span>
+              <p class="sr-help">AI read, your own read, or an uploaded take.</p>
+
+              <!-- Empty Voiceover Actions -->
+              <div id="srVoEmptyArea" style="display:flex;flex-direction:column;gap:8px;">
+                <div class="sr-card">
+                  <div style="font-size:13px;font-weight:700;">AI read</div>
+                  <p class="sr-help">Turns your script into a narrated voiceover in the voice you pick.</p>
+                  <select id="srVoiceSelect" class="sr-select" aria-label="Voice">
+                    <option value="en-US-AndrewMultilingualNeural">Andrew · Warm Male</option>
+                    <option value="en-US-AvaMultilingualNeural">Ava · Crisp Female</option>
+                    <option value="en-US-BrianMultilingualNeural">Brian · Deep Narrator</option>
+                    <option value="en-GB-RyanNeural">Ryan · UK Male</option>
+                    <option value="en-US-AriaNeural">Aria · Energetic</option>
+                  </select>
+                  <div class="sr-range-wrap">
+                    <div class="sr-range-head">
+                      <span>Voice speed</span>
+                      <span class="sr-range-val" id="srVoiceRateVal">1.05×</span>
+                    </div>
+                    <input id="srVoiceRate" class="sr-range" type="range" min="0.80" max="1.35" step="0.05" value="1.05" />
+                  </div>
+                  <button type="button" class="sr-btn sr-btn-primary" id="srTtsBtn">Generate voiceover</button>
+                </div>
+
+                <div class="sr-grid-2">
+                  <button type="button" class="sr-btn" id="srRecordBtn">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#ff4500" stroke-width="2.2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+                    <span>Record your read</span>
+                  </button>
+                  <label class="sr-btn" style="cursor:pointer;">
+                    <span>Upload voiceover</span>
+                    <input id="srAudioUploadInput" type="file" accept="audio/*" hidden />
+                  </label>
+                </div>
+              </div>
+
+              <!-- Loaded Voiceover Card (matches RankReel loaded state) -->
+              <div class="sr-card" id="srVoLoadedCard" hidden>
+                <div class="sr-row-between">
+                  <div class="sr-row" style="min-width:0;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ff4500" stroke-width="2.2"><path d="M2 12h3l2-6 4 12 3-8 2 4h6"/></svg>
+                    <span id="srVoLoadedName" style="font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">vo.mp3</span>
+                    <span class="sr-sublabel" id="srVoLoadedDur">0:00</span>
+                  </div>
+                  <button type="button" class="sr-trash-btn" id="srRemoveVoBtn" title="Remove voiceover" aria-label="Remove voiceover">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+                  </button>
+                </div>
+                <audio id="srVoAudioControls" controls style="width:100%;height:34px;"></audio>
+                <p class="sr-help-sm">Captions are timed against it, and the timeline cuts to match.</p>
+              </div>
+            </div>
+
+            <div class="sr-section">
+              <span class="sr-label">MIX</span>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head">
+                  <span>Voiceover volume</span>
+                  <span class="sr-range-val" id="srVoMixVal">1.00</span>
+                </div>
+                <input id="srVoMix" class="sr-range" type="range" min="0" max="1" step="0.05" value="1" />
+              </div>
+              <p class="sr-help-sm">Clip audio lands muted and is unmuted per clip in the timeline inspector.</p>
+            </div>
+          </section>
+
+          <!-- Tab 2: Media -->
+          <section class="sr-tab-panel" data-left-panel="media">
+            <div class="sr-section">
+              <span class="sr-label">SOURCE</span>
+              <div class="sr-subtabs">
+                <button type="button" class="sr-subtab" data-media-tab="ai">AI Shots</button>
+                <button type="button" class="sr-subtab is-active" data-media-tab="upload">Upload</button>
+                <button type="button" class="sr-subtab" data-media-tab="link">Link</button>
+                <button type="button" class="sr-subtab" data-media-tab="samples">Samples</button>
+              </div>
+
+              <!-- AI Shots -->
+              <div class="sr-subpanel" data-media-panel="ai">
+                <div class="sr-card">
+                  <div style="font-size:13px;font-weight:700;">Generate 9:16 AI Shot</div>
+                  <p class="sr-help">Describe the scene mood and theme to render an animated vertical clip straight onto your timeline.</p>
+                  <input id="srAiPromptInput" class="sr-input" type="text" placeholder="Bioluminescent deep ocean waves..." value="Deep ocean wave energy" />
+                  <select id="srAiThemeSelect" class="sr-select" aria-label="Visual theme">
+                    <option value="deep_ocean">Deep Ocean Blue</option>
+                    <option value="cyber_neon">Cyber Neon Rose</option>
+                    <option value="emerald_grid">Emerald Cyber Grid</option>
+                    <option value="solar_flare">Solar Flare Amber</option>
+                    <option value="noir_gold">Noir Studio Gold</option>
+                  </select>
+                  <button type="button" class="sr-btn sr-btn-primary" id="srAiGenBtn">Generate AI Shot</button>
+                </div>
+              </div>
+
+              <!-- Upload -->
+              <div class="sr-subpanel is-active" data-media-panel="upload">
+                <div class="sr-dropzone" id="srDropzone">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ff4500" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <div class="sr-dropzone-title">Drop files or click</div>
+                  <div class="sr-dropzone-sub">MP4, MOV, WebM, PNG, JPG. Added straight to your timeline.</div>
+                  <input id="srMediaFileInput" type="file" accept="video/*,image/*" multiple hidden />
+                </div>
+              </div>
+
+              <!-- Link -->
+              <div class="sr-subpanel" data-media-panel="link">
+                <div style="font-size:13px;font-weight:700;">Import from a link</div>
+                <p class="sr-help">Public YouTube, Reddit, Instagram, Pinterest, RedGifs, Streamable, or direct .mp4 / .webm links.</p>
+                <div class="sr-row">
+                  <input id="srImportUrlInput" class="sr-input" type="url" placeholder="https://www.instagram.com/reel/..." />
+                  <button type="button" class="sr-btn sr-btn-primary" id="srImportUrlBtn" style="padding:8px 14px;">Import</button>
+                </div>
+              </div>
+
+              <!-- Samples -->
+              <div class="sr-subpanel" data-media-panel="samples">
+                <div class="sr-row-between">
+                  <span class="sr-sublabel">Starter Vertical Clips</span>
+                  <button type="button" class="sr-btn sr-btn-xs" id="srRefreshSamplesBtn">Refresh</button>
+                </div>
+                <div class="sr-media-grid" id="srSamplesGrid"></div>
+              </div>
+            </div>
+
+            <div class="sr-section">
+              <div class="sr-section-head">
+                <span class="sr-label">PROJECT MEDIA</span>
+                <span class="sr-sublabel" id="srProjectMediaCount">0 items</span>
+              </div>
+              <p class="sr-help">Everything in this edit. Send items to the timeline.</p>
+              <div class="sr-media-grid" id="srProjectMediaGrid"></div>
+            </div>
+          </section>
+
+          <!-- Tab 3: Ranking -->
+          <section class="sr-tab-panel" data-left-panel="ranking">
+            <div class="sr-section">
+              <div class="sr-section-head">
+                <span class="sr-label">RANKING</span>
+                <label class="sr-check"><input type="checkbox" id="srRankingEnabled" checked /><span>On</span></label>
+              </div>
+              <p class="sr-help">Countdown chrome for Top-5 style videos. Turning it on also keeps the title on screen for the whole video.</p>
+              <button type="button" class="sr-btn" id="srShuffleRanksBtn">Shuffle order</button>
+              <p class="sr-help-sm">Order changes. Ranks stay with their clips.</p>
+            </div>
+
+            <div class="sr-section">
+              <div class="sr-section-head">
+                <span class="sr-label">RANK BADGE</span>
+                <label class="sr-check"><input type="checkbox" id="srShowBadge" checked /><span>On</span></label>
+              </div>
+              <p class="sr-help">The #N pill pinned to the frame, updating with every clip. Shown top right.</p>
+            </div>
+
+            <div class="sr-section">
+              <div class="sr-section-head">
+                <span class="sr-label">SEGMENT LABEL</span>
+                <label class="sr-check"><input type="checkbox" id="srShowSegmentLabel" checked /><span>On</span></label>
+              </div>
+              <p class="sr-help">The playing clip's label, burned in big. Font, colors and outline follow Canvas &amp; title.</p>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head"><span>Text size</span><span class="sr-range-val" id="srSegSizeVal">44 px</span></div>
+                <input id="srSegSize" class="sr-range" type="range" min="28" max="80" step="2" value="44" />
+              </div>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head"><span>Height</span><span class="sr-range-val" id="srSegHeightVal">62%</span></div>
+                <input id="srSegHeight" class="sr-range" type="range" min="25" max="90" step="1" value="62" />
+              </div>
+            </div>
+
+            <div class="sr-section">
+              <div class="sr-section-head">
+                <span class="sr-label">COUNTDOWN LIST</span>
+                <label class="sr-check"><input type="checkbox" id="srShowCountdown" checked /><span>On</span></label>
+              </div>
+              <p class="sr-help">Every number on screen from the start; titles fill in as their clips play.</p>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head"><span>Text size</span><span class="sr-range-val" id="srCdSizeVal">44 px</span></div>
+                <input id="srCdSize" class="sr-range" type="range" min="24" max="88" step="2" value="44" />
+              </div>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head"><span>Line space</span><span class="sr-range-val" id="srCdLineSpaceVal">6 px</span></div>
+                <input id="srCdLineSpace" class="sr-range" type="range" min="0" max="48" step="2" value="6" />
+              </div>
+              <div class="sr-row-between">
+                <span style="font-size:12px;font-weight:500;">Text colour</span>
+                <label class="sr-color-pair">
+                  <input id="srCdTextColor" class="sr-color-input" type="color" value="#FFFFFF" />
+                  <span class="sr-sublabel" id="srCdTextHex">#FFFFFF</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="sr-section">
+              <div class="sr-section-head">
+                <span class="sr-label">CLIPS</span>
+                <span class="sr-sublabel" id="srRankCountLabel">0 items</span>
+              </div>
+              <p class="sr-help">Rank numbers and labels, in playback order. Cut halves share theirs.</p>
+              <div class="sr-rank-list" id="srRankList"></div>
+            </div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Center Stage Card -->
+      <section class="sr-stage-pane">
+        <div class="sr-stage-wrap">
+          <div class="sr-phone-frame" id="srPhoneFrame">
+            <div class="sr-stage-media-layer" id="srStageMediaLayer">
+              <video id="srStageVideo" class="sr-stage-video is-fill" playsinline muted hidden></video>
+              <img id="srStageImg" class="sr-stage-img is-fill" alt="Active clip preview" hidden />
+              <div class="sr-stage-empty" id="srStageEmpty">
+                <p>Generate a voiceover, then fill the timeline with AI shots, uploads or imported clips.</p>
+              </div>
+            </div>
+
+            <div class="sr-overlay-hook" id="srOverlayHook"></div>
+            <div class="sr-overlay-badge" id="srOverlayBadge" hidden>#5</div>
+            <div class="sr-overlay-countdown" id="srOverlayCountdown" hidden></div>
+            <div class="sr-overlay-segment" id="srOverlaySegment" hidden></div>
+            <div class="sr-overlay-caption" id="srOverlayCaption" hidden></div>
+          </div>
+        </div>
+
+        <div class="sr-transport">
+          <div class="sr-scrubber-wrap">
+            <div class="sr-scrubber-track" id="srScrubberTrack">
+              <div class="sr-scrubber-fill" id="srScrubberFill"></div>
+            </div>
+            <input id="srScrubber" class="sr-scrubber-input" type="range" min="0" max="1" step="0.01" value="0" aria-label="Playhead" />
+          </div>
+
+          <div class="sr-transport-bar">
+            <span class="sr-time-readout" id="srTimeNow">0:00.00</span>
+
+            <div class="sr-transport-center">
+              <button type="button" class="sr-icon-btn" id="srStepBackBtn" title="Back 1 second" aria-label="Back 1 second">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5" stroke="currentColor" stroke-width="2.4"/></svg>
+              </button>
+              <button type="button" class="sr-play-circle" id="srPlayBtn" title="Play / Pause (Space)" aria-label="Play">
+                <svg id="srPlayIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              </button>
+              <button type="button" class="sr-icon-btn" id="srStepFwdBtn" title="Forward 1 second" aria-label="Forward 1 second">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19" stroke="currentColor" stroke-width="2.4"/></svg>
+              </button>
+            </div>
+
+            <div class="sr-transport-right">
+              <button type="button" class="sr-icon-btn" id="srMutePreviewBtn" title="Mute preview" aria-label="Mute preview">
+                <svg id="srMuteIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              </button>
+              <span class="sr-time-readout" id="srTimeTotal">0:00.00</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Panel (370px) -->
+      <aside class="sr-pane">
+        <div class="sr-tabs-wrap">
+          <div class="sr-tabs" role="tablist">
+            <button type="button" class="sr-tab is-active" data-right-tab="captions">Captions</button>
+            <button type="button" class="sr-tab" data-right-tab="canvas">Canvas &amp; title</button>
+          </div>
+        </div>
+
+        <div class="sr-pane-body">
+          <!-- Right Tab 1: Captions -->
+          <section class="sr-tab-panel is-active" data-right-panel="captions">
+            <div class="sr-section">
+              <div class="sr-section-head">
+                <span class="sr-label">CAPTIONS</span>
+                <label class="sr-check"><input type="checkbox" id="srCaptionsEnabled" checked /><span>On</span></label>
+              </div>
+              <p class="sr-help">Timed against the voiceover. Regenerate after you change the script.</p>
+              <button type="button" class="sr-btn sr-btn-primary" id="srGenCaptionsBtn">Generate captions</button>
+              <div class="sr-notice-box" id="srCapNotice" hidden>Generate the voiceover first: caption timing is derived from it (or click above to slice script evenly).</div>
+              <div class="sr-row-between" id="srCapSummaryRow">
+                <span class="sr-sublabel" id="srCapSummaryText">0 lines · 0 words</span>
+                <button type="button" class="sr-btn sr-btn-xs" id="srDownloadSrtBtn">SRT</button>
+              </div>
+            </div>
+
+            <div class="sr-section">
+              <span class="sr-label">PRESET</span>
+              <div class="sr-presets-grid">
+                <button type="button" class="sr-preset-card is-active" data-cap-preset="clean">
+                  <span class="sr-preset-name">Clean</span>
+                  <span class="sr-preset-desc">Archivo · Gold word</span>
+                </button>
+                <button type="button" class="sr-preset-card" data-cap-preset="karaoke">
+                  <span class="sr-preset-name">Karaoke</span>
+                  <span class="sr-preset-desc">Rubik · Gold pill</span>
+                </button>
+                <button type="button" class="sr-preset-card" data-cap-preset="boxed">
+                  <span class="sr-preset-name">Boxed</span>
+                  <span class="sr-preset-desc">Anton · Dark bar</span>
+                </button>
+                <button type="button" class="sr-preset-card" data-cap-preset="minimal">
+                  <span class="sr-preset-name">Minimal</span>
+                  <span class="sr-preset-desc">Bebas · Clean light</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="sr-section">
+              <span class="sr-label">STYLE</span>
+              <div class="sr-seg" id="srCapFontSeg">
+                <button type="button" class="sr-seg-btn is-active" data-cap-font="Archivo">Archivo</button>
+                <button type="button" class="sr-seg-btn" data-cap-font="Rubik">Rubik</button>
+                <button type="button" class="sr-seg-btn" data-cap-font="Anton">Anton</button>
+                <button type="button" class="sr-seg-btn" data-cap-font="Bebas">Bebas</button>
+              </div>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head"><span>Size</span><span class="sr-range-val" id="srCapSizeVal">74</span></div>
+                <input id="srCapSize" class="sr-range" type="range" min="36" max="130" step="2" value="74" />
+              </div>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head"><span>Words per line</span><span class="sr-range-val" id="srCapWordsVal">3</span></div>
+                <input id="srCapWordsPerLine" class="sr-range" type="range" min="1" max="6" step="1" value="3" />
+              </div>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head"><span>Height</span><span class="sr-range-val" id="srCapHeightVal">74%</span></div>
+                <input id="srCapHeight" class="sr-range" type="range" min="20" max="92" step="1" value="74" />
+              </div>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head"><span>Outline</span><span class="sr-range-val" id="srCapOutlineVal">9</span></div>
+                <input id="srCapOutline" class="sr-range" type="range" min="0" max="18" step="1" value="9" />
+              </div>
+
+              <div class="sr-range-head"><span>Backing</span></div>
+              <div class="sr-seg" id="srCapBackingSeg">
+                <button type="button" class="sr-seg-btn is-active" data-cap-backing="none">None</button>
+                <button type="button" class="sr-seg-btn" data-cap-backing="bar">Bar</button>
+                <button type="button" class="sr-seg-btn" data-cap-backing="word">Word</button>
+              </div>
+
+              <div class="sr-grid-2">
+                <label class="sr-color-pair">
+                  <input id="srCapTextColor" class="sr-color-input" type="color" value="#FFFFFF" />
+                  <div><div style="font-size:11px;font-weight:600;">Text</div><div class="sr-sublabel" id="srCapTextHex">#FFFFFF</div></div>
+                </label>
+                <label class="sr-color-pair">
+                  <input id="srCapSpokenColor" class="sr-color-input" type="color" value="#FFD21F" />
+                  <div><div style="font-size:11px;font-weight:600;">Spoken word</div><div class="sr-sublabel" id="srCapSpokenHex">#FFD21F</div></div>
+                </label>
+                <label class="sr-color-pair" id="srCapOutlineRow">
+                  <input id="srCapOutlineColor" class="sr-color-input" type="color" value="#000000" />
+                  <div><div style="font-size:11px;font-weight:600;">Outline</div><div class="sr-sublabel" id="srCapOutlineHex">#000000</div></div>
+                </label>
+                <label class="sr-color-pair" id="srCapBackingRow" hidden>
+                  <input id="srCapBackingColor" class="sr-color-input" type="color" value="#000000" />
+                  <div><div style="font-size:11px;font-weight:600;">Backing</div><div class="sr-sublabel" id="srCapBackingHex">#000000</div></div>
+                </label>
+              </div>
+
+              <div class="sr-row" style="gap:16px;padding-top:4px;">
+                <label class="sr-check"><input type="checkbox" id="srCapUppercase" checked /><span>Uppercase</span></label>
+                <label class="sr-check"><input type="checkbox" id="srCapDropShadow" checked /><span>Drop shadow</span></label>
+              </div>
+            </div>
+
+            <div class="sr-section">
+              <span class="sr-label">LINES</span>
+              <p class="sr-help">Click a line to jump the playhead to it.</p>
+              <div class="sr-caption-cue-list" id="srCueList"></div>
+            </div>
+          </section>
+
+          <!-- Right Tab 2: Canvas & Title -->
+          <section class="sr-tab-panel" data-right-panel="canvas">
+            <div class="sr-section">
+              <span class="sr-label">CANVAS</span>
+              <p class="sr-help">Vertical 1080×1920 output.</p>
+              <div class="sr-seg">
+                <button type="button" class="sr-seg-btn is-active" id="srFitFillBtn">Fill frame</button>
+                <button type="button" class="sr-seg-btn" id="srFitContainBtn">Fit inside</button>
+              </div>
+              <p class="sr-help-sm">Fill crops landscape footage to 9:16; fit letterboxes it against the background.</p>
+              <div class="sr-row-between">
+                <span style="font-size:12px;font-weight:600;">Background</span>
+                <div class="sr-color-pair">
+                  <input id="srBgColor" class="sr-color-input" type="color" value="#000000" />
+                  <span class="sr-sublabel" id="srBgHex">#000000</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sr-section">
+              <div class="sr-section-head">
+                <span class="sr-label">HOOK TITLE</span>
+                <label class="sr-check"><input type="checkbox" id="srHookEnabled" checked /><span>On</span></label>
+              </div>
+              <p class="sr-help">Title held until the end of the video (or set a hold timer below).</p>
+              <input id="srHookText" class="sr-input" type="text" maxlength="90" placeholder="The tiny hole in every plane window" />
+              <div>
+                <div style="font-size:11.5px;color:var(--sr-fog);margin-bottom:6px;">Tap a word to highlight it</div>
+                <div class="sr-word-chips" id="srWordChips"></div>
+              </div>
+              <div class="sr-seg" id="srHookFontSeg">
+                <button type="button" class="sr-seg-btn is-active" data-hook-font="Archivo">Archivo</button>
+                <button type="button" class="sr-seg-btn" data-hook-font="Rubik">Rubik</button>
+                <button type="button" class="sr-seg-btn" data-hook-font="Anton">Anton</button>
+                <button type="button" class="sr-seg-btn" data-hook-font="Bebas">Bebas</button>
+              </div>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head"><span>Size</span><span class="sr-range-val" id="srHookSizeVal">82</span></div>
+                <input id="srHookSize" class="sr-range" type="range" min="40" max="140" step="2" value="82" />
+              </div>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head"><span>Height</span><span class="sr-range-val" id="srHookHeightVal">18%</span></div>
+                <input id="srHookHeight" class="sr-range" type="range" min="6" max="60" step="1" value="18" />
+              </div>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head"><span>Hold</span><span class="sr-range-val" id="srHookHoldVal">Until end</span></div>
+                <input id="srHookHold" class="sr-range" type="range" min="0" max="15" step="0.5" value="0" />
+              </div>
+              <div class="sr-range-wrap">
+                <div class="sr-range-head"><span>Outline</span><span class="sr-range-val" id="srHookOutlineVal">8</span></div>
+                <input id="srHookOutline" class="sr-range" type="range" min="0" max="18" step="1" value="8" />
+              </div>
+              <div class="sr-grid-2">
+                <label class="sr-color-pair">
+                  <input id="srHookColor" class="sr-color-input" type="color" value="#FFFFFF" />
+                  <div><div style="font-size:11px;font-weight:600;">Text</div><div class="sr-sublabel" id="srHookColorHex">#FFFFFF</div></div>
+                </label>
+                <label class="sr-color-pair">
+                  <input id="srHookHighlightColor" class="sr-color-input" type="color" value="#FFD21F" />
+                  <div><div style="font-size:11px;font-weight:600;">Highlight</div><div class="sr-sublabel" id="srHookHighlightHex">#FFD21F</div></div>
+                </label>
+              </div>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Bottom Timeline Dock -->
+    <section class="sr-timeline-dock" aria-label="Timeline editor">
+      <div class="sr-tl-toolbar">
+        <div class="sr-tl-tools">
+          <span class="sr-tl-title">Timeline</span>
+          <button type="button" class="sr-btn sr-btn-sm" id="srUndoBtn" title="Undo last clip action (Ctrl+Z)" disabled>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+            <span>Undo</span>
+          </button>
+          <button type="button" class="sr-btn sr-btn-sm" id="srSplitBtn" title="Split clip at playhead (S)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/></svg>
+            <span>Split</span>
+          </button>
+          <button type="button" class="sr-btn sr-btn-sm" id="srDeleteClipBtn" title="Delete selected clip">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+            <span>Delete</span>
+          </button>
+          <button type="button" class="sr-btn sr-btn-sm" id="srFitVoBtn" title="Spread the visuals evenly across the narration">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <span>Fit to voiceover</span>
+          </button>
+        </div>
+
+        <div class="sr-tl-right">
+          <span class="sr-covered-pill" id="srNarrationCoveredBadge" hidden>narration covered</span>
+          <span class="sr-sublabel" id="srTlMeta">0 clips · 0:00</span>
+          <div class="sr-tl-zoom">
+            <span>ZOOM</span>
+            <input id="srZoomSlider" class="sr-range" style="width:84px;" type="range" min="0.5" max="2.5" step="0.1" value="1.0" />
+            <span id="srZoomVal">1.0×</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sr-tl-scroll" id="srTlScroll">
+        <div class="sr-tl-canvas" id="srTlCanvas">
+          <div class="sr-tl-ruler" id="srTlRuler"></div>
+          <div class="sr-playhead" id="srPlayhead" style="left:12px;"></div>
+          <div class="sr-tl-tracks">
+            <div class="sr-tl-track" id="srClipsTrack"></div>
+            <div class="sr-tl-track sr-tl-track-vo" id="srVoTrack"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Clip Inspector Strip -->
+      <div class="sr-clip-inspector" id="srClipInspector" hidden>
+        <div class="sr-row-between">
+          <span id="srInspClipTitle" style="font-size:12px;font-weight:700;">Clip</span>
+          <span class="sr-sublabel" id="srInspClipRange">0:00.00 → 0:03.00 · 0:03</span>
+        </div>
+        <div class="sr-insp-grid">
+          <div class="sr-range-wrap" id="srInspDurWrap">
+            <div class="sr-range-head"><span>Hold on screen</span><span class="sr-range-val" id="srInspDurVal">3.0s</span></div>
+            <input id="srInspDurSlider" class="sr-range" type="range" min="0.5" max="180" step="0.1" value="3.0" />
+          </div>
+          <div class="sr-range-wrap" id="srInspTrimWrap">
+            <div class="sr-range-head"><span>Clip start offset</span><span class="sr-range-val" id="srInspTrimVal">0.0s</span></div>
+            <input id="srInspTrimSlider" class="sr-range" type="range" min="0" max="180" step="0.1" value="0" />
+          </div>
+          <div class="sr-range-wrap" id="srInspSpeedWrap">
+            <div class="sr-range-head"><span>Speed of clip</span><span class="sr-range-val" id="srInspSpeedVal">1×</span></div>
+            <div class="sr-seg" id="srInspSpeedSeg">
+              <button type="button" class="sr-seg-btn is-active" data-clip-speed="1">1× </button>
+              <button type="button" class="sr-seg-btn" data-clip-speed="1.5">1.5×</button>
+              <button type="button" class="sr-seg-btn" data-clip-speed="2">2×</button>
+            </div>
+          </div>
+          <button type="button" class="sr-btn sr-btn-sm" id="srToggleClipMuteBtn">Unmute clip</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Export Modal (Video export) -->
+  <div class="sr-modal" id="srRenderModal" role="dialog" aria-modal="true" aria-labelledby="srRenderModalTitle">
+    <div class="sr-modal-card">
+      <div class="sr-row-between">
+        <span class="sr-label" id="srRenderModalTitle">VIDEO EXPORT</span>
+        <button type="button" class="sr-btn sr-btn-xs" id="srCloseRenderModalBtn">Close</button>
+      </div>
+
+      <div id="srRenderProgressState" style="display:flex;flex-direction:column;gap:10px;">
+        <h3 style="margin:0;font-size:18px;">Rendering your video</h3>
+        <p class="sr-help">Encoding 1080×1920 H.264 + AAC with RankReel overlays and burned captions.</p>
+        <div class="sr-row-between">
+          <span style="font-size:26px;font-weight:800;" id="srRenderPct">0%</span>
+          <span class="sr-sublabel" id="srRenderPhase">compositing overlays</span>
+        </div>
+        <div class="sr-progress-track"><div class="sr-progress-fill" id="srRenderProgressBar"></div></div>
+      </div>
+
+      <div id="srRenderDoneState" style="display:flex;flex-direction:column;gap:12px;" hidden>
+        <div class="sr-row" style="gap:10px;">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ff4500" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <div>
+            <h3 style="margin:0;font-size:18px;">Your video is ready</h3>
+            <div class="sr-sublabel" id="srRenderDoneMeta">MP4 · 1080×1920 · H.264 + AAC</div>
+          </div>
+        </div>
+        <video id="srRenderedVideo" class="sr-render-preview-video" controls></video>
+        <div class="sr-btn-cta-3d">
+          <a id="srDownloadRenderLink" class="sr-btn sr-btn-primary" href="#" download>Download video</a>
+        </div>
+        <div class="sr-grid-2">
+          <button type="button" class="sr-btn" id="srCopyRenderUrlBtn">Copy Link</button>
+          <button type="button" class="sr-btn" id="srBackToStudioBtn">Back to studio</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sr-toast" id="srToast"></div>
+  <script src="/shortsrank.js"></script>
+</body>
+</html>

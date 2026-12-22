@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import yt_dlp
 
+from cache_service import cache_get_json, cache_set_json, make_cache_key
 from models import (
     AnalyzeRequest,
     AnalyzeResponse,
@@ -996,6 +997,33 @@ async def analyze_youtube_video(req: AnalyzeRequest) -> AnalyzeResponse:
     if not video_id:
         raise ValueError("Invalid YouTube URL. Paste a valid watch, shorts, live, or youtu.be link.")
 
+    cache_key = make_cache_key(
+        "analyze",
+        video_id,
+        req.clip_length_pref,
+        req.max_clips,
+        req.clip_order,
+        (req.topic_filter or "").strip().lower(),
+        req.ai_provider,
+    )
+    if not req.api_key:
+        cached = cache_get_json(cache_key)
+        if cached:
+            res_cached = AnalyzeResponse(**cached)
+            if "/shorts/" in req.url.lower():
+                res_cached.is_short = True
+            stale_trimmed_short = (
+                res_cached.is_short
+                and res_cached.duration > 1.0
+                and (
+                    len(res_cached.clips) != 1
+                    or res_cached.clips[0].start > 0.1
+                    or abs(res_cached.clips[0].end - res_cached.duration) > 0.5
+                )
+            )
+            if not stale_trimmed_short:
+                return res_cached
+
     canonical_url = f"https://www.youtube.com/watch?v={video_id}"
 
     node_path = shutil.which("node")
@@ -1017,6 +1045,9 @@ async def analyze_youtube_video(req: AnalyzeRequest) -> AnalyzeResponse:
     title = info.get("title") or "Untitled YouTube Video"
     channel = info.get("channel") or info.get("uploader") or "YouTube Creator"
     duration = float(info.get("duration") or 0.0)
+    src_w = info.get("width")
+    src_h = info.get("height")
+    is_short = ("/shorts/" in req.url.lower()) or bool(src_w and src_h and int(src_h) > int(src_w))
     thumbnail = info.get("thumbnail") or f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
     raw_license = info.get("license") or "Standard YouTube License"
     is_cc = "creative commons" in raw_license.lower()
@@ -1071,7 +1102,31 @@ async def analyze_youtube_video(req: AnalyzeRequest) -> AnalyzeResponse:
         elif openai_key:
             chosen_provider, chosen_key = "openai", openai_key
 
-    if req.clip_order == "sequential":
+    if is_short and duration > 1.0:
+        full_end = round(duration, 2)
+        full_transcript = _slice_transcript(segments, 0.0, duration)
+        full_text = " ".join(seg.text for seg in full_transcript)
+        full_title = (title or "Original YouTube Short")[:64]
+        hook_line = (full_transcript[0].text[:54] if full_transcript else "Watch This Short")
+        clips = [
+            ClipCandidate(
+                id="clip_1",
+                title=full_title,
+                hook_line=hook_line,
+                start=0.0,
+                end=full_end,
+                duration=full_end,
+                virality_score=90,
+                breakdown=ViralityBreakdown(hook=88, flow=92, engagement=90, trend=88),
+                reason="YouTube Short kept at its full original duration (no auto-trimming).",
+                tags=["Original Duration", "Full Short"],
+                transcript=full_transcript,
+                heatmap_peak=_heatmap_score_for_window(heatmap, 0.0, full_end),
+                social_kit=_build_social_kit(full_title, hook_line, full_text or full_title, req.topic_filter),
+            )
+        ]
+        analysis_mode = "full-short"
+    elif req.clip_order == "sequential":
         clips = _sequential_divide_clips(segments, heatmap, duration, req)
         analysis_mode = "sequential-split"
     else:
@@ -1093,7 +1148,7 @@ async def analyze_youtube_video(req: AnalyzeRequest) -> AnalyzeResponse:
     if not segments and not notice:
         notice = "This video has no YouTube captions/subtitles; clips were selected from replay heatmap/segments and you can add custom captions."
 
-    return AnalyzeResponse(
+    res = AnalyzeResponse(
         video_id=video_id,
         youtube_url=canonical_url,
         title=title,
@@ -1110,7 +1165,13 @@ async def analyze_youtube_video(req: AnalyzeRequest) -> AnalyzeResponse:
         heatmap=heatmap,
         clips=clips,
         notice=notice,
+        is_short=is_short,
+        source_width=int(src_w) if src_w else None,
+        source_height=int(src_h) if src_h else None,
     )
+    if not req.api_key:
+        cache_set_json(cache_key, res.model_dump(), ttl_seconds=21600)
+    return res
 
 
 def _align_translated_words(text: str, start: float, end: float) -> List[WordTimestamp]:
@@ -1136,7 +1197,9 @@ async def translate_transcript_segments(req: TranslateCaptionsRequest) -> Transl
 
     # Use original source line if already preserved in secondary_text, else current text
     source_texts = [(seg.secondary_text or seg.text).strip() for seg in req.segments]
-    translated_texts: Optional[List[str]] = None
+    tx_cache_key = make_cache_key("tx", req.target_lang, source_texts)
+    cached_tx = cache_get_json(tx_cache_key) if not req.api_key else None
+    translated_texts: Optional[List[str]] = cached_tx
 
     gemini_key = (req.api_key if req.ai_provider in ("auto", "gemini") else None) or os.getenv("GEMINI_API_KEY")
     openai_key = (req.api_key if req.ai_provider in ("auto", "openai") else None) or os.getenv("OPENAI_API_KEY")
@@ -1208,6 +1271,9 @@ async def translate_transcript_segments(req: TranslateCaptionsRequest) -> Transl
 
             import asyncio
             translated_texts = list(await asyncio.gather(*[_tx_one(t) for t in source_texts]))
+
+    if translated_texts and not req.api_key:
+        cache_set_json(tx_cache_key, translated_texts, ttl_seconds=86400)
 
     out_segments: List[TranscriptSegment] = []
     for seg, orig, tx in zip(req.segments, source_texts, translated_texts):

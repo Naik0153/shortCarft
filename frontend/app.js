@@ -2,6 +2,9 @@ const state = {
   analysis: null,
   activeClip: null,
   previewCache: new Map(),
+  previewAbortController: null,
+  previewRequestId: 0,
+  activePreviewUrl: null,
   renderPollTimer: null,
   batchPollTimer: null,
   rafId: null,
@@ -11,8 +14,12 @@ const state = {
   commentaryPreviewUrl: null,
   commentaryAudioEl: new Audio(),
   style: {
+    resolution: "4k",
+    remove_watermark: false,
     layout: "crop_9_16",
     crop_x_offset: 0.5,
+    crop_y_offset: 0.5,
+    frame_zoom: 1.0,
     preset: "opus_classic",
     language: "en",
     bilingual: false,
@@ -26,15 +33,27 @@ const state = {
     words_per_line: 3,
     show_hook_banner: false,
     hook_banner_text: "",
+    hook_banner_position: "top",
+    hook_banner_scale: 1.0,
+    hook_banner_style: "solid_card",
+    hook_banner_bg: "#FFFFFF",
+    hook_banner_color: "#111111",
     watermark_text: "",
+    watermark_position: "bottom_center",
+    watermark_scale: 1.0,
+    watermark_style: "clean",
+    watermark_color: "#FFFFFF",
+    perm_watermark_position: "top_right",
+    perm_watermark_scale: 1.0,
+    perm_watermark_style: "pill",
     credit_text: "",
     retention_bar: "top",
-    hook_zoom: true,
+    hook_zoom: false,
     loudnorm: true,
     color_polish: true,
     enhance_look: "vivid_creator",
     hd_sharpen: true,
-    motion_pulse: true,
+    motion_pulse: false,
     studio_audio: true,
     mirror_video: false,
     pacing_speed: 1.0,
@@ -42,6 +61,13 @@ const state = {
     original_audio_duck: 0.3,
   },
 };
+
+const QUICK_DISPOSABLE_CHECK = new Set([
+  "mailinator.com", "tempmail.com", "temp-mail.org", "temp-mail.io", "10minutemail.com",
+  "guerrillamail.com", "yopmail.com", "throwawaymail.com", "getnada.com", "sharklasers.com",
+  "trashmail.com", "dispostable.com", "maildrop.cc", "fakeinbox.com", "mohmal.com",
+  "discard.email", "mailsac.com", "burnermail.io", "mytemp.email", "emailondeck.com",
+]);
 
 const POWER_WORDS = new Set([
   "why", "how", "secret", "truth", "never", "always", "stop", "mistake",
@@ -74,6 +100,26 @@ function fmtTime(sec) {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function apiFetch(url, options = {}) {
+  return fetch(url, options);
+}
+
+function buildClipDownloadUrl(url) {
+  if (!url) return "#";
+  if (url.startsWith("/api/media/renders/") && !url.includes("?")) {
+    return `${url}?download=1`;
+  }
+  return url;
 }
 
 function getAiSettings() {
@@ -168,6 +214,7 @@ function renderClipCards() {
   const clips = state.analysis?.clips || [];
   el("clipCountPill").textContent = String(clips.length);
 
+  const frag = document.createDocumentFragment();
   clips.forEach((clip, idx) => {
     const card = document.createElement("div");
     card.className = `clip-card ${state.activeClip?.id === clip.id ? "active" : ""}`;
@@ -197,8 +244,9 @@ function renderClipCards() {
       </div>
     `;
     card.addEventListener("click", () => selectClip(clip));
-    container.appendChild(card);
+    frag.appendChild(card);
   });
+  container.appendChild(frag);
 }
 
 function miniBar(label, val) {
@@ -208,14 +256,6 @@ function miniBar(label, val) {
       <div class="mini-bar-track"><div class="mini-bar-fill" style="width:${val}%"></div></div>
     </div>
   `;
-}
-
-function escapeHtml(str) {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function renderSocialKit(clip) {
@@ -279,24 +319,35 @@ async function loadClipPreviewVideo(clip) {
   const placeholder = el("videoPlaceholder");
   const previewErr = el("previewErrorText");
 
+  if (state.previewAbortController) {
+    state.previewAbortController.abort();
+    state.previewAbortController = null;
+  }
+  const reqId = ++state.previewRequestId;
+
   mainVid.pause();
   bgVid.pause();
   state.commentaryAudioEl.pause();
+  state.activePreviewUrl = null;
   placeholder.classList.add("hidden");
   previewErr.classList.add("hidden");
   previewErr.textContent = "";
 
   const cacheKey = `${state.analysis.video_id}_${clip.start.toFixed(1)}_${clip.end.toFixed(1)}`;
   if (state.previewCache.has(cacheKey)) {
-    attachPreviewSources(state.previewCache.get(cacheKey));
+    loading.classList.remove("hidden");
+    attachPreviewSources(state.previewCache.get(cacheKey), reqId, cacheKey);
     return;
   }
 
+  const controller = new AbortController();
+  state.previewAbortController = controller;
   loading.classList.remove("hidden");
   try {
-    const resp = await fetch("/api/preview-clip", {
+    const resp = await apiFetch("/api/preview-clip", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
         video_id: state.analysis.video_id,
         youtube_url: state.analysis.youtube_url,
@@ -309,38 +360,108 @@ async function loadClipPreviewVideo(clip) {
       throw new Error(err.detail || "Preview failed");
     }
     const data = await resp.json();
-    state.previewCache.set(cacheKey, data.preview_url);
-    if (state.activeClip?.id === clip.id) {
-      attachPreviewSources(data.preview_url);
+    if (reqId !== state.previewRequestId || state.activeClip?.id !== clip.id) {
+      return;
     }
+    state.previewCache.set(cacheKey, data.preview_url);
+    attachPreviewSources(data.preview_url, reqId, cacheKey);
   } catch (err) {
+    if (err.name === "AbortError" || reqId !== state.previewRequestId) return;
+    loading.classList.add("hidden");
     previewErr.textContent = err.message || "Could not load video preview. Click below to retry.";
     previewErr.classList.remove("hidden");
     placeholder.classList.remove("hidden");
-    console.error(err);
   } finally {
-    loading.classList.add("hidden");
+    if (state.previewAbortController === controller) {
+      state.previewAbortController = null;
+    }
   }
 }
 
-function attachPreviewSources(url) {
+function needsBlurBackground() {
+  return state.style.layout !== "original" && (state.style.layout === "blur_fit" || state.style.frame_zoom < 0.99);
+}
+
+function attachPreviewSources(url, reqId, cacheKey) {
   const mainVid = el("mainPreviewVideo");
   const bgVid = el("blurBgVideo");
+  const loading = el("videoLoadingOverlay");
+  const placeholder = el("videoPlaceholder");
+  const previewErr = el("previewErrorText");
+
+  state.activePreviewUrl = url;
+  const needsBg = needsBlurBackground();
+
+  mainVid.onloadeddata = null;
+  mainVid.oncanplay = null;
+  mainVid.onerror = null;
+
+  let settled = false;
+  const onReady = () => {
+    if (settled || reqId !== state.previewRequestId) return;
+    settled = true;
+    loading.classList.add("hidden");
+    placeholder.classList.add("hidden");
+    previewErr.classList.add("hidden");
+    mainVid.playbackRate = state.style.pacing_speed;
+    if (needsBg) bgVid.playbackRate = state.style.pacing_speed;
+    updatePlayerIcons(false);
+
+    mainVid.play().then(() => {
+      if (needsBg) bgVid.play().catch(() => {});
+      if (state.commentaryPreviewUrl) {
+        state.commentaryAudioEl.currentTime = 0;
+        state.commentaryAudioEl.play().catch(() => {});
+      }
+      updatePlayerIcons(true);
+    }).catch((playErr) => {
+      // Browsers often block unmuted autoplay after async fetch; retry muted so preview still plays
+      if (playErr?.name === "NotAllowedError" && !mainVid.muted) {
+        mainVid.muted = true;
+        el("muteBtn").style.opacity = "0.5";
+        mainVid.play().then(() => {
+          if (needsBg) bgVid.play().catch(() => {});
+          updatePlayerIcons(true);
+        }).catch(() => {});
+      }
+    });
+  };
+
+  const onError = () => {
+    if (settled || reqId !== state.previewRequestId) return;
+    settled = true;
+    if (cacheKey) state.previewCache.delete(cacheKey);
+    state.activePreviewUrl = null;
+    loading.classList.add("hidden");
+    previewErr.textContent = "Preview video could not be decoded or found. Click Load Preview to retry.";
+    previewErr.classList.remove("hidden");
+    placeholder.classList.remove("hidden");
+    updatePlayerIcons(false);
+  };
+
+  mainVid.onloadeddata = onReady;
+  mainVid.oncanplay = onReady;
+  mainVid.onerror = onError;
+
+  mainVid.preload = "auto";
   mainVid.src = url;
-  bgVid.src = url;
   mainVid.currentTime = 0;
-  bgVid.currentTime = 0;
-  mainVid.playbackRate = state.style.pacing_speed;
-  bgVid.playbackRate = state.style.pacing_speed;
-  updatePlayerIcons(false);
-  mainVid.play().then(() => {
-    if (state.style.layout === "blur_fit") bgVid.play().catch(() => {});
-    if (state.commentaryPreviewUrl) {
-      state.commentaryAudioEl.currentTime = 0;
-      state.commentaryAudioEl.play().catch(() => {});
-    }
-    updatePlayerIcons(true);
-  }).catch(() => {});
+  mainVid.load();
+
+  if (needsBg) {
+    bgVid.preload = "auto";
+    bgVid.src = url;
+    bgVid.currentTime = 0;
+    bgVid.load();
+  } else {
+    bgVid.pause();
+    bgVid.removeAttribute("src");
+    bgVid.load();
+  }
+
+  if (mainVid.readyState >= 2) {
+    onReady();
+  }
 }
 
 function renderTranscriptEditor() {
@@ -352,6 +473,7 @@ function renderTranscriptEditor() {
     return;
   }
 
+  const frag = document.createDocumentFragment();
   segs.forEach((seg) => {
     const row = document.createElement("div");
     row.className = "tx-row";
@@ -361,7 +483,6 @@ function renderTranscriptEditor() {
     timeBtn.type = "button";
     timeBtn.className = "tx-time";
     timeBtn.textContent = fmtTime(seg.start);
-    timeBtn.title = "Jump preview to this line";
     timeBtn.addEventListener("click", () => {
       const vid = el("mainPreviewVideo");
       vid.currentTime = relTime;
@@ -387,8 +508,9 @@ function renderTranscriptEditor() {
 
     row.appendChild(timeBtn);
     row.appendChild(input);
-    container.appendChild(row);
+    frag.appendChild(row);
   });
+  container.appendChild(frag);
 }
 
 function getWordChunks() {
@@ -510,21 +632,28 @@ function updateOverlayStyling() {
   const bgVid = el("blurBgVideo");
   const blurDarken = el("blurDarken");
 
-  if (state.style.layout === "blur_fit") {
-    frame.classList.add("layout-blur");
-    bgVid.classList.remove("hidden");
-    blurDarken.classList.remove("hidden");
-    el("cropOffsetGroup").classList.add("hidden");
-    mainVid.style.objectPosition = "center center";
-  } else {
-    frame.classList.remove("layout-blur");
-    bgVid.classList.add("hidden");
-    blurDarken.classList.add("hidden");
-    el("cropOffsetGroup").classList.remove("hidden");
-    mainVid.style.objectPosition = `${Math.round(state.style.crop_x_offset * 100)}% center`;
+  const xPct = Math.round(state.style.crop_x_offset * 100);
+  const yPct = Math.round(state.style.crop_y_offset * 100);
+
+  const isBlurFit = state.style.layout === "blur_fit";
+  const isOriginal = state.style.layout === "original";
+  const needsBg = needsBlurBackground();
+  frame.classList.toggle("layout-blur", isBlurFit);
+  frame.classList.toggle("layout-original", isOriginal);
+  bgVid.classList.toggle("hidden", !needsBg);
+  blurDarken.classList.toggle("hidden", !needsBg);
+  mainVid.style.objectPosition = `${xPct}% ${yPct}%`;
+  if (needsBg && state.activePreviewUrl && bgVid.getAttribute("src") !== state.activePreviewUrl) {
+    bgVid.src = state.activePreviewUrl;
+    bgVid.currentTime = mainVid.currentTime || 0;
+    if (!mainVid.paused) bgVid.play().catch(() => {});
   }
 
   const transforms = [];
+  mainVid.style.transformOrigin = `${xPct}% ${yPct}%`;
+  if (Math.abs(state.style.frame_zoom - 1.0) > 0.01) {
+    transforms.push(`scale(${state.style.frame_zoom.toFixed(2)})`);
+  }
   if (state.style.mirror_video) transforms.push("scaleX(-1)");
   mainVid.style.transform = transforms.join(" ");
   const lookFilters = {
@@ -540,7 +669,14 @@ function updateOverlayStyling() {
   const banner = el("hookBannerOverlay");
   if (state.style.show_hook_banner && (state.style.hook_banner_text || "").trim()) {
     banner.textContent = state.style.hook_banner_text.trim();
-    banner.classList.remove("hidden");
+    banner.className = `hook-banner-overlay pos-${state.style.hook_banner_position} style-${state.style.hook_banner_style}`;
+    banner.style.backgroundColor = state.style.hook_banner_bg;
+    banner.style.color = state.style.hook_banner_color;
+    const hbScale = Number(state.style.hook_banner_scale || 1.0).toFixed(2);
+    banner.style.transform =
+      state.style.hook_banner_position === "center"
+        ? `translateY(-50%) scale(${hbScale})`
+        : `scale(${hbScale})`;
   } else {
     banner.classList.add("hidden");
   }
@@ -548,7 +684,16 @@ function updateOverlayStyling() {
   const wm = el("watermarkOverlay");
   if ((state.style.watermark_text || "").trim()) {
     wm.textContent = state.style.watermark_text.trim();
-    wm.classList.remove("hidden");
+    wm.className = `watermark-overlay pos-${state.style.watermark_position} style-${state.style.watermark_style}`;
+    wm.style.color = state.style.watermark_color;
+    const wmScale = Number(state.style.watermark_scale || 1.0).toFixed(2);
+    if (state.style.watermark_position === "center") {
+      wm.style.transform = `translate(-50%, -50%) scale(${wmScale})`;
+    } else if (state.style.watermark_position.endsWith("_center")) {
+      wm.style.transform = `translateX(-50%) scale(${wmScale})`;
+    } else {
+      wm.style.transform = `scale(${wmScale})`;
+    }
   } else {
     wm.classList.add("hidden");
   }
@@ -559,6 +704,16 @@ function updateOverlayStyling() {
     cr.classList.remove("hidden");
   } else {
     cr.classList.add("hidden");
+  }
+
+  const permWm = el("permanentWatermarkOverlay");
+  if (permWm) {
+    permWm.className = `permanent-watermark-overlay pos-${state.style.perm_watermark_position} style-${state.style.perm_watermark_style}`;
+    const pwScale = Number(state.style.perm_watermark_scale || 1.0).toFixed(2);
+    permWm.style.transform = state.style.perm_watermark_position.endsWith("_center")
+      ? `translateX(-50%) scale(${pwScale})`
+      : `scale(${pwScale})`;
+    permWm.classList.toggle("hidden", !!state.style.remove_watermark);
   }
 
   const retBar = el("retentionBarOverlay");
@@ -592,7 +747,8 @@ function initPlayerControls() {
     updateCaptionOverlay(cur);
     updateRetentionProgress(cur, dur);
 
-    if (state.style.layout === "blur_fit" && Math.abs(bgVid.currentTime - cur) > 0.18) {
+    const needsBg = needsBlurBackground();
+    if (needsBg && Math.abs(bgVid.currentTime - cur) > 0.18) {
       bgVid.currentTime = cur;
     }
 
@@ -603,7 +759,8 @@ function initPlayerControls() {
 
   mainVid.addEventListener("play", () => {
     updatePlayerIcons(true);
-    if (state.style.layout === "blur_fit") bgVid.play().catch(() => {});
+    const needsBg = needsBlurBackground();
+    if (needsBg) bgVid.play().catch(() => {});
     if (state.commentaryPreviewUrl) {
       state.commentaryAudioEl.currentTime = mainVid.currentTime || 0;
       state.commentaryAudioEl.play().catch(() => {});
@@ -673,7 +830,7 @@ async function translateActiveClipCaptions() {
 
   const ai = getAiSettings();
   try {
-    const resp = await fetch("/api/translate-captions", {
+    const resp = await apiFetch("/api/translate-captions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -706,7 +863,7 @@ function initVoiceoverControls() {
     statusEl.textContent = "Uploading...";
     const fd = new FormData();
     fd.append("file", blob, filename);
-    const resp = await fetch("/api/upload-audio", { method: "POST", body: fd });
+    const resp = await apiFetch("/api/upload-audio", { method: "POST", body: fd });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.detail || "Upload failed");
     state.commentaryAudioId = data.audio_id;
@@ -775,10 +932,10 @@ function initVoiceoverControls() {
 }
 
 function initInspectorControls() {
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
+  document.querySelectorAll(".inspector-panel .tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(".tab-pane").forEach((p) => p.classList.remove("active"));
+      document.querySelectorAll(".inspector-panel .tab-btn").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".inspector-panel .tab-pane").forEach((p) => p.classList.remove("active"));
       btn.classList.add("active");
       el(btn.dataset.tab).classList.add("active");
     });
@@ -793,6 +950,12 @@ function initInspectorControls() {
       btn.textContent = "Copied!";
       setTimeout(() => (btn.textContent = old), 1200);
     });
+  });
+
+  el("exportResolutionSelect").addEventListener("change", (e) => {
+    state.style.resolution = e.target.value;
+    el("exportClipBtn").textContent =
+      state.style.resolution === "4k" ? "Save 4K Vertical Short (1 Credit)" : "Save 1080p Vertical Short (1 Credit)";
   });
 
   el("translateCaptionsBtn").addEventListener("click", translateActiveClipCaptions);
@@ -810,12 +973,52 @@ function initInspectorControls() {
     });
   });
 
-  el("cropOffsetSlider").addEventListener("input", (e) => {
-    const v = Number(e.target.value);
+  let overlayRaf = 0;
+  const scheduleOverlayRefresh = () => {
+    if (overlayRaf) return;
+    overlayRaf = requestAnimationFrame(() => {
+      overlayRaf = 0;
+      updateOverlayStyling();
+    });
+  };
+
+  const setZoom = (val) => {
+    const z = Math.max(0.6, Math.min(2.2, Number(val)));
+    state.style.frame_zoom = Number(z.toFixed(2));
+    el("frameZoomSlider").value = String(state.style.frame_zoom);
+    el("zoomResetBtn").textContent = `${state.style.frame_zoom.toFixed(2)}×`;
+    scheduleOverlayRefresh();
+  };
+
+  el("frameZoomSlider").addEventListener("input", (e) => setZoom(e.target.value));
+  el("zoomOutBtn").addEventListener("click", () => setZoom(state.style.frame_zoom - 0.1));
+  el("zoomInBtn").addEventListener("click", () => setZoom(state.style.frame_zoom + 0.1));
+  el("zoomResetBtn").addEventListener("click", () => setZoom(1.0));
+
+  const setXOffset = (val) => {
+    const v = Math.max(0, Math.min(1, Number(val)));
     state.style.crop_x_offset = v;
-    const pct = Math.round(v * 100);
-    el("cropOffsetVal").textContent = pct === 50 ? "Center (50%)" : `${pct}%`;
-    updateOverlayStyling();
+    el("cropOffsetSlider").value = String(v);
+    el("cropOffsetVal").textContent = `${Math.round(v * 100)}%`;
+    scheduleOverlayRefresh();
+  };
+
+  el("cropOffsetSlider").addEventListener("input", (e) => setXOffset(e.target.value));
+  document.querySelectorAll(".pan-x-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setXOffset(btn.dataset.x));
+  });
+
+  const setYOffset = (val) => {
+    const v = Math.max(0, Math.min(1, Number(val)));
+    state.style.crop_y_offset = v;
+    el("cropYOffsetSlider").value = String(v);
+    el("cropYOffsetVal").textContent = `${Math.round(v * 100)}%`;
+    scheduleOverlayRefresh();
+  };
+
+  el("cropYOffsetSlider").addEventListener("input", (e) => setYOffset(e.target.value));
+  document.querySelectorAll(".pan-y-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setYOffset(btn.dataset.y));
   });
 
   document.querySelectorAll("#presetGrid .preset-card").forEach((card) => {
@@ -853,7 +1056,7 @@ function initInspectorControls() {
   el("fontSizeSlider").addEventListener("input", (e) => {
     state.style.font_size = Number(e.target.value);
     el("fontSizeVal").textContent = `${state.style.font_size}px`;
-    updateOverlayStyling();
+    scheduleOverlayRefresh();
   });
 
   el("primaryColorPicker").addEventListener("input", (e) => {
@@ -914,6 +1117,11 @@ function initInspectorControls() {
     updateOverlayStyling();
   });
 
+  el("removeWatermarkToggle").addEventListener("change", (e) => {
+    state.style.remove_watermark = e.target.checked;
+    updateOverlayStyling();
+  });
+
   el("creditInput").addEventListener("input", (e) => {
     state.style.credit_text = e.target.value;
     updateOverlayStyling();
@@ -929,7 +1137,7 @@ function initInspectorControls() {
 
   el("hookBannerToggle").addEventListener("change", (e) => {
     state.style.show_hook_banner = e.target.checked;
-    el("hookBannerInput").classList.toggle("hidden", !e.target.checked);
+    el("hookBannerOptions").classList.toggle("hidden", !e.target.checked);
     updateOverlayStyling();
   });
 
@@ -937,6 +1145,69 @@ function initInspectorControls() {
     e.target.dataset.auto = "0";
     state.style.hook_banner_text = e.target.value;
     updateOverlayStyling();
+  });
+
+  el("hookBannerPosition").addEventListener("change", (e) => {
+    state.style.hook_banner_position = e.target.value;
+    updateOverlayStyling();
+  });
+
+  el("hookBannerStyle").addEventListener("change", (e) => {
+    state.style.hook_banner_style = e.target.value;
+    updateOverlayStyling();
+  });
+
+  el("hookBannerScaleSlider").addEventListener("input", (e) => {
+    state.style.hook_banner_scale = Number(e.target.value);
+    el("hookBannerScaleVal").textContent = `${state.style.hook_banner_scale.toFixed(2)}×`;
+    scheduleOverlayRefresh();
+  });
+
+  el("hookBannerBgPicker").addEventListener("input", (e) => {
+    state.style.hook_banner_bg = e.target.value;
+    scheduleOverlayRefresh();
+  });
+
+  el("hookBannerColorPicker").addEventListener("input", (e) => {
+    state.style.hook_banner_color = e.target.value;
+    scheduleOverlayRefresh();
+  });
+
+  el("watermarkPosition").addEventListener("change", (e) => {
+    state.style.watermark_position = e.target.value;
+    updateOverlayStyling();
+  });
+
+  el("watermarkStyle").addEventListener("change", (e) => {
+    state.style.watermark_style = e.target.value;
+    updateOverlayStyling();
+  });
+
+  el("watermarkScaleSlider").addEventListener("input", (e) => {
+    state.style.watermark_scale = Number(e.target.value);
+    el("watermarkScaleVal").textContent = `${state.style.watermark_scale.toFixed(2)}×`;
+    scheduleOverlayRefresh();
+  });
+
+  el("watermarkColorPicker").addEventListener("input", (e) => {
+    state.style.watermark_color = e.target.value;
+    scheduleOverlayRefresh();
+  });
+
+  el("permWatermarkPosition").addEventListener("change", (e) => {
+    state.style.perm_watermark_position = e.target.value;
+    updateOverlayStyling();
+  });
+
+  el("permWatermarkStyle").addEventListener("change", (e) => {
+    state.style.perm_watermark_style = e.target.value;
+    updateOverlayStyling();
+  });
+
+  el("permWatermarkScaleSlider").addEventListener("input", (e) => {
+    state.style.perm_watermark_scale = Number(e.target.value);
+    el("permWatermarkScaleVal").textContent = `${state.style.perm_watermark_scale.toFixed(2)}×`;
+    scheduleOverlayRefresh();
   });
 
   el("applyTrimBtn").addEventListener("click", async () => {
@@ -996,8 +1267,13 @@ function buildRenderPayload(clip) {
     title: clip.title,
     start: clip.start,
     end: clip.end,
+    resolution: state.style.resolution,
+    remove_watermark: state.style.remove_watermark,
+    virality_score: clip.virality_score,
     layout: state.style.layout,
     crop_x_offset: state.style.crop_x_offset,
+    crop_y_offset: state.style.crop_y_offset,
+    frame_zoom: state.style.frame_zoom,
     retention_bar: state.style.retention_bar,
     hook_zoom: state.style.hook_zoom,
     loudnorm: state.style.loudnorm,
@@ -1027,7 +1303,19 @@ function buildRenderPayload(clip) {
       hook_banner_text: state.style.show_hook_banner
         ? state.style.hook_banner_text || clip.hook_line
         : null,
+      hook_banner_position: state.style.hook_banner_position,
+      hook_banner_scale: state.style.hook_banner_scale,
+      hook_banner_style: state.style.hook_banner_style,
+      hook_banner_bg: state.style.hook_banner_bg,
+      hook_banner_color: state.style.hook_banner_color,
       watermark_text: state.style.watermark_text || null,
+      watermark_position: state.style.watermark_position,
+      watermark_scale: state.style.watermark_scale,
+      watermark_style: state.style.watermark_style,
+      watermark_color: state.style.watermark_color,
+      perm_watermark_position: state.style.perm_watermark_position,
+      perm_watermark_scale: state.style.perm_watermark_scale,
+      perm_watermark_style: state.style.perm_watermark_style,
       credit_text: state.style.credit_text || null,
     },
     transcript: clip.transcript,
@@ -1037,6 +1325,7 @@ function buildRenderPayload(clip) {
 function initAnalyzeForm() {
   el("analyzeForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+
     const url = el("youtubeUrlInput").value.trim();
     if (!url) return;
 
@@ -1050,7 +1339,7 @@ function initAnalyzeForm() {
 
     const ai = getAiSettings();
     try {
-      const resp = await fetch("/api/analyze", {
+      const resp = await apiFetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1071,7 +1360,25 @@ function initAnalyzeForm() {
       state.style.language = data.source_language || "en";
       el("captionLanguageSelect").value = state.style.language;
 
-      // Auto-populate source attribution credit
+      if (data.is_short) {
+        state.style.layout = "original";
+        state.style.frame_zoom = 1.0;
+        state.style.crop_x_offset = 0.5;
+        state.style.crop_y_offset = 0.5;
+        state.style.hook_zoom = false;
+        state.style.motion_pulse = false;
+        document.querySelectorAll("#layoutControl .seg-btn").forEach((b) => {
+          b.classList.toggle("active", b.dataset.layout === "original");
+        });
+        if (el("frameZoomSlider")) el("frameZoomSlider").value = "1.0";
+        if (el("cropOffsetSlider")) el("cropOffsetSlider").value = "0.5";
+        if (el("cropOffsetVal")) el("cropOffsetVal").textContent = "50%";
+        if (el("cropYOffsetSlider")) el("cropYOffsetSlider").value = "0.5";
+        if (el("cropYOffsetVal")) el("cropYOffsetVal").textContent = "50%";
+        if (el("hookZoomToggle")) el("hookZoomToggle").checked = false;
+        if (el("motionPulseToggle")) el("motionPulseToggle").checked = false;
+      }
+
       const handleClean = (data.channel || "Creator").replace(/\s+/g, "");
       const defaultCredit = `Source: @${handleClean}`;
       el("creditInput").value = defaultCredit;
@@ -1094,6 +1401,7 @@ function initAnalyzeForm() {
           : orderChoice === "heatmap"
           ? "heatmap"
           : "score";
+
       el("heatmapBadge").classList.toggle("hidden", !data.has_heatmap);
       el("noticeText").textContent = data.notice || "";
 
@@ -1133,6 +1441,12 @@ function initExportFlow() {
   const modal = el("exportModal");
   el("closeExportBtn").addEventListener("click", () => {
     clearInterval(state.renderPollTimer);
+    const rv = el("finalRenderedVideo");
+    if (rv) {
+      rv.pause();
+      rv.removeAttribute("src");
+      rv.load();
+    }
     modal.classList.add("hidden");
   });
 
@@ -1140,7 +1454,7 @@ function initExportFlow() {
     if (!state.activeClip || !state.analysis) return;
 
     clearInterval(state.renderPollTimer);
-    el("exportModalTitle").textContent = "Saving Your Short...";
+    el("exportModalTitle").textContent = `Saving Your ${state.style.resolution.toUpperCase()} Short...`;
     el("exportProgressView").classList.remove("hidden");
     el("exportDoneView").classList.add("hidden");
     el("renderErrorBanner").classList.add("hidden");
@@ -1149,7 +1463,7 @@ function initExportFlow() {
     modal.classList.remove("hidden");
 
     try {
-      const resp = await fetch("/api/render", {
+      const resp = await apiFetch("/api/render", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(buildRenderPayload(state.activeClip)),
@@ -1159,18 +1473,25 @@ function initExportFlow() {
 
       state.renderPollTimer = setInterval(async () => {
         try {
-          const jr = await fetch(`/api/jobs/${job.job_id}`);
-          const status = await jr.json();
-          el("renderProgressBar").style.width = `${status.progress}%`;
-          el("renderStatusText").textContent = status.message;
+          const jr = await apiFetch(`/api/jobs/${job.job_id}`);
+          const status = await jr.json().catch(() => ({}));
+          if (!jr.ok) {
+            throw new Error(status.detail || "Render status check failed.");
+          }
+          el("renderProgressBar").style.width = `${status.progress ?? 0}%`;
+          el("renderStatusText").textContent = status.message || "Processing...";
 
           if (status.status === "completed") {
             clearInterval(state.renderPollTimer);
-            el("exportModalTitle").textContent = "Your Short is Ready!";
+            const resLabel = (status.resolution || state.style.resolution || "4k").toUpperCase();
+            el("exportModalTitle").textContent = `Your ${resLabel} Short is Ready!`;
             el("exportProgressView").classList.add("hidden");
             el("exportDoneView").classList.remove("hidden");
             el("finalRenderedVideo").src = status.output_url;
-            el("downloadMp4Link").href = `${status.output_url}?download=1`;
+            const dlLink = el("downloadMp4Link");
+            dlLink.href = buildClipDownloadUrl(status.output_url);
+            dlLink.setAttribute("download", status.filename || "shortcraft_clip.mp4");
+            dlLink.textContent = `Download ${resLabel} MP4`;
           } else if (status.status === "failed") {
             clearInterval(state.renderPollTimer);
             el("renderErrorBanner").textContent = status.error || "Render failed.";
@@ -1204,29 +1525,31 @@ function initExportFlow() {
     listEl.innerHTML = "<p class='render-status-text'>Queueing your top 3 clips...</p>";
 
     try {
-      const resp = await fetch("/api/render/batch", {
+      const resp = await apiFetch("/api/render/batch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ clips: clips.map(buildRenderPayload) }),
       });
-      const jobs = await resp.json();
-      if (!resp.ok) throw new Error(jobs.detail || "Batch export failed");
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || "Batch export failed");
+      const jobs = data.jobs || [];
 
       const renderBatchRows = (statuses) => {
         listEl.innerHTML = statuses
           .map((st, idx) => {
+            const dlUrl = buildClipDownloadUrl(st.output_url);
             const dlBtn =
               st.status === "completed" && st.output_url
-                ? `<a class="btn btn-primary btn-xs" href="${st.output_url}?download=1" download>Download MP4</a>`
-                : `<span class="badge badge-dark">${st.progress}%</span>`;
+                ? `<a class="btn btn-primary btn-xs" href="${escapeHtml(dlUrl)}" download="${escapeHtml(st.filename || "shortcraft_clip.mp4")}">Download MP4</a>`
+                : `<span class="badge badge-dark">${st.progress ?? 0}%</span>`;
             return `
               <div class="batch-job-item">
                 <div class="batch-job-top">
                   <span>#${idx + 1} ${escapeHtml(st.title || "Clip")}</span>
                   ${dlBtn}
                 </div>
-                <div class="progress-track"><div class="progress-fill" style="width:${st.progress}%"></div></div>
-                <div class="batch-job-status">${escapeHtml(st.error || st.message)}</div>
+                <div class="progress-track"><div class="progress-fill" style="width:${st.progress ?? 0}%"></div></div>
+                <div class="batch-job-status">${escapeHtml(st.error || st.message || "Processing...")}</div>
               </div>
             `;
           })
@@ -1236,12 +1559,22 @@ function initExportFlow() {
       renderBatchRows(jobs);
 
       state.batchPollTimer = setInterval(async () => {
-        const updated = await Promise.all(
-          jobs.map((j) => fetch(`/api/jobs/${j.job_id}`).then((r) => r.json()))
-        );
-        renderBatchRows(updated);
-        if (updated.every((u) => u.status === "completed" || u.status === "failed")) {
+        try {
+          const updated = await Promise.all(
+            jobs.map(async (j) => {
+              const r = await apiFetch(`/api/jobs/${j.job_id}`);
+              const body = await r.json().catch(() => ({}));
+              if (!r.ok) throw new Error(body.detail || "Batch status check failed.");
+              return body;
+            })
+          );
+          renderBatchRows(updated);
+          if (updated.every((u) => u.status === "completed" || u.status === "failed")) {
+            clearInterval(state.batchPollTimer);
+          }
+        } catch (err) {
           clearInterval(state.batchPollTimer);
+          listEl.insertAdjacentHTML("beforeend", `<div class="error-banner">${escapeHtml(err.message)}</div>`);
         }
       }, 900);
     } catch (err) {
@@ -1250,7 +1583,102 @@ function initExportFlow() {
   });
 }
 
+function initThemeToggle() {
+  const syncThemeIcons = () => {
+    const isDark = document.documentElement.classList.contains("dark");
+    el("themeSunIcon")?.classList.toggle("hidden", !isDark);
+    el("themeMoonIcon")?.classList.toggle("hidden", isDark);
+  };
+  syncThemeIcons();
+  el("themeToggleBtn")?.addEventListener("click", () => {
+    const nextDark = !document.documentElement.classList.contains("dark");
+    document.documentElement.classList.toggle("dark", nextDark);
+    localStorage.setItem("shortcraft_theme", nextDark ? "dark" : "light");
+    syncThemeIcons();
+    if (state.analysis) drawHeatmap();
+  });
+}
+
+function initRedVidEnhancements() {
+  // Inline Paste button in Hero URL bar (like RedVid.io)
+  el("pasteUrlBtn")?.addEventListener("click", async () => {
+    const urlInput = el("youtubeUrlInput");
+    const btn = el("pasteUrlBtn");
+    try {
+      if (navigator.clipboard?.readText) {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (text) {
+          urlInput.value = text;
+          btn.textContent = "Pasted!";
+          setTimeout(() => (btn.textContent = "Paste"), 1200);
+          urlInput.focus();
+          return;
+        }
+      }
+    } catch {
+      // Clipboard permission denied — focus input for manual Ctrl+V
+    }
+    urlInput.focus();
+    urlInput.select();
+  });
+
+  // Quick platform & preset pills beneath hero form
+  const resSelect = el("exportResolutionSelect");
+  const exportBtn = el("exportClipBtn");
+  document.querySelectorAll("#quickPillsBar .platform-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      document.querySelectorAll("#quickPillsBar .platform-pill").forEach((p) => p.classList.remove("active"));
+      pill.classList.add("active");
+      const act = pill.dataset.presetAction;
+      if (act === "res-4k") {
+        resSelect.value = "4k";
+        state.style.resolution = "4k";
+        exportBtn.lastChild.textContent = " Save 4K Vertical Short";
+      } else if (act === "res-1080p") {
+        resSelect.value = "1080p";
+        state.style.resolution = "1080p";
+        exportBtn.lastChild.textContent = " Save 1080p Vertical Short";
+      } else if (act === "sample") {
+        el("youtubeUrlInput").value = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+        el("youtubeUrlInput").focus();
+      } else {
+        el("youtubeUrlInput").focus();
+      }
+    });
+  });
+
+  // Footer Language Selector Modal synced with Studio Caption Language
+  const langModal = el("langModal");
+  const syncFooterLangLabel = (code, label) => {
+    const lbl = el("footerLangLabel");
+    if (lbl) lbl.textContent = `Caption: ${label || code}`;
+    document.querySelectorAll("#langModalGrid .lang-choice-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.lang === code);
+    });
+  };
+  el("footerLangBtn")?.addEventListener("click", () => {
+    syncFooterLangLabel(state.style.language, el("captionLanguageSelect")?.selectedOptions?.[0]?.textContent?.split(" ")[0]);
+    langModal?.classList.remove("hidden");
+  });
+  el("closeLangModalBtn")?.addEventListener("click", () => langModal?.classList.add("hidden"));
+  langModal?.addEventListener("click", (e) => {
+    if (e.target === langModal) langModal.classList.add("hidden");
+  });
+  document.querySelectorAll("#langModalGrid .lang-choice-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const code = btn.dataset.lang;
+      const sel = el("captionLanguageSelect");
+      if (sel) sel.value = code;
+      state.style.language = code;
+      syncFooterLangLabel(code, btn.textContent.trim().split(" ")[0]);
+      langModal?.classList.add("hidden");
+    });
+  });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  initThemeToggle();
+  initRedVidEnhancements();
   initSettingsModal();
   initPlayerControls();
   initInspectorControls();
