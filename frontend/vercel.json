@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    { "source": "/shortsrank", "destination": "/shortsrank.html" },
+    { "source": "/studio", "destination": "/shortsrank.html" },
+    { "source": "/downloader", "destination": "/downloader.html" },
+    { "source": "/shortcraft-downloader", "destination": "/downloader.html" },
+    { "source": "/shortcart-downloader", "destination": "/downloader.html" },
+    { "source": "/instagram-downloader", "destination": "/downloader.html" },
+    { "source": "/pinterest-downloader", "destination": "/downloader.html" },
+    { "source": "/redgifs-downloader", "destination": "/downloader.html" },
+    { "source": "/imgur-downloader", "destination": "/downloader.html" },
+    { "source": "/giphy-downloader", "destination": "/downloader.html" },
+    { "source": "/streamable-downloader", "destination": "/downloader.html" },
+    { "source": "/suno-ai-downloader", "destination": "/downloader.html" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*\\.(html|js|css))",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate, max-age=0" }
+      ]
+    }
+  ]
+}
