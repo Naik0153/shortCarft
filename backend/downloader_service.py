@@ -352,6 +352,23 @@ def _inspect_media_url_sync(url: str) -> Dict[str, Any]:
     # Direct file link (image / mp4 / mp3 / gif)
     if re.search(r"\.(mp4|webm|mov|mp3|m4a|wav|gif|jpg|jpeg|png|webp)(\?.*)?$", url, re.I):
         ext = re.search(r"\.(mp4|webm|mov|mp3|m4a|wav|gif|jpg|jpeg|png|webp)", url, re.I).group(1).lower()
+        if ext in ("mp4", "webm", "mov"):
+            return {
+                "platform": platform,
+                "platform_label": platform_label,
+                "url": url,
+                "title": Path(urlparse(url).path).name or "Video Clip",
+                "author": platform_label,
+                "thumbnail": "",
+                "duration": 0.0,
+                "media_type": "video",
+                "formats": [
+                    {"id": "mp4_best", "label": f"Download {ext.upper()} Video", "kind": "video", "ext": "mp4", "quality": f"Direct {ext.upper()}", "direct_url": url},
+                    {"id": "mp3", "label": "Extract Audio (MP3)", "kind": "audio", "ext": "mp3", "quality": "MP3 Audio", "direct_url": url},
+                    {"id": "gif", "label": "Convert to GIF", "kind": "gif", "ext": "gif", "quality": "Animated GIF", "direct_url": url},
+                ],
+                "images": [],
+            }
         if ext in ("jpg", "jpeg", "png", "webp"):
             return {
                 "platform": platform,
