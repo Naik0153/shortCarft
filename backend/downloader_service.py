@@ -6,8 +6,9 @@ import re
 import shutil
 import socket
 import subprocess
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import httpx
@@ -166,24 +167,85 @@ def _build_video_formats(info: dict, include_audio_gif: bool = True) -> List[Dic
     return out
 
 
+def _cleanup_old_downloads(max_age_seconds: int = 3600) -> None:
+    """Auto-delete expired temporary files from DOWNLOADS_DIR."""
+    now = time.time()
+    try:
+        for p in DOWNLOADS_DIR.iterdir():
+            if not p.is_file():
+                continue
+            try:
+                if (now - p.stat().st_mtime) > max_age_seconds:
+                    p.unlink(missing_ok=True)
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+
+def _resolve_vreddit_audio_url(client: httpx.Client, video_url: str, dash_url: Optional[str] = None) -> Optional[str]:
+    """Resolve the matching v.redd.it audio stream URL from DASHPlaylist.mpd or standard audio paths."""
+    base = video_url.split("?")[0].rsplit("/", 1)[0]
+    if dash_url:
+        try:
+            dr = client.get(html_lib.unescape(dash_url), timeout=8.0)
+            if dr.status_code == 200 and dr.text:
+                m_aud = re.search(r"<BaseURL>([^<]*(?:AUDIO|audio)[^<]*\.mp4)</BaseURL>", dr.text)
+                if m_aud:
+                    return f"{base}/{m_aud.group(1).lstrip('/')}"
+        except Exception:
+            pass
+    for cand in ("DASH_AUDIO_128.mp4", "DASH_AUDIO_64.mp4", "DASH_audio.mp4", "audio"):
+        cand_url = f"{base}/{cand}"
+        try:
+            hr = client.head(cand_url, timeout=5.0)
+            if hr.status_code == 200:
+                return cand_url
+        except Exception:
+            continue
+    return None
+
+
 def _inspect_reddit_json_sync(url: str) -> Optional[Dict[str, Any]]:
-    with httpx.Client(follow_redirects=True, timeout=15.0, headers={**BROWSER_HEADERS, "User-Agent": "ShortCraftDownloader/1.0"}) as client:
+    headers = {
+        **BROWSER_HEADERS,
+        "User-Agent": "web:shortcraft-downloader:v1.0 (by /u/shortcraft)",
+        "Accept": "application/json",
+    }
+    with httpx.Client(follow_redirects=True, timeout=15.0, headers=headers) as client:
         resp = client.get(url)
         final_url = str(resp.url).split("?")[0].rstrip("/")
+
+        post: Optional[Dict[str, Any]] = None
+        m_id = re.search(r"/comments/([a-z0-9]+)", final_url, re.I)
+        candidates: List[str] = []
         if not final_url.endswith(".json"):
-            json_url = f"{final_url}.json?raw_json=1"
+            candidates.append(f"{final_url}.json?raw_json=1")
+            candidates.append(f"{final_url.replace('www.reddit.com', 'old.reddit.com')}.json?raw_json=1")
         else:
-            json_url = final_url
-        jr = client.get(json_url)
-        if jr.status_code != 200:
-            return None
-        payload = jr.json()
-        if not isinstance(payload, list) or not payload:
-            return None
-        children = payload[0].get("data", {}).get("children", [])
-        if not children:
-            return None
-        post = children[0].get("data", {})
+            candidates.append(final_url)
+        if m_id:
+            candidates.append(f"https://api.reddit.com/api/info/?id=t3_{m_id.group(1)}&raw_json=1")
+
+        for j_url in candidates:
+            try:
+                jr = client.get(j_url)
+                if jr.status_code != 200:
+                    continue
+                payload = jr.json()
+                if isinstance(payload, list) and payload:
+                    children = payload[0].get("data", {}).get("children", [])
+                    if children:
+                        post = children[0].get("data", {})
+                        break
+                elif isinstance(payload, dict):
+                    children = payload.get("data", {}).get("children", [])
+                    if children:
+                        post = children[0].get("data", {})
+                        break
+            except Exception:
+                continue
+
         if not post:
             return None
 
@@ -224,17 +286,22 @@ def _inspect_reddit_json_sync(url: str) -> Optional[Dict[str, Any]]:
                 formats.append({"id": "gif", "label": "Download Animated GIF", "kind": "gif", "ext": "gif", "quality": "Original GIF", "direct_url": dest_url})
             thumb = thumb or dest_url
 
-        # Reddit video
+        # Reddit video (including crossposts)
         secure_media = post.get("secure_media") or post.get("media") or {}
         rv = secure_media.get("reddit_video")
+        if not rv and isinstance(post.get("crosspost_parent_list"), list) and post["crosspost_parent_list"]:
+            xp = post["crosspost_parent_list"][0] or {}
+            rv = (xp.get("secure_media") or xp.get("media") or {}).get("reddit_video")
+
         if rv and rv.get("fallback_url"):
+            video_url = html_lib.unescape(rv["fallback_url"])
             media_type = "gif" if rv.get("is_gif") else "video"
-            h = rv.get("height") or 720
+            h = int(rv.get("height") or 720)
             formats = [
-                {"id": "mp4_best", "label": f"Best HD MP4 ({h}p · Video + Audio)", "kind": "video", "ext": "mp4", "quality": f"{h}p"},
-                {"id": "mp4_720" if h > 720 else "mp4_480", "label": f"{'720p' if h > 720 else '480p'} MP4", "kind": "video", "ext": "mp4", "quality": "720p" if h > 720 else "480p"},
-                {"id": "mp3", "label": "Download Audio Only (MP3)", "kind": "audio", "ext": "mp3", "quality": "MP3 Audio"},
-                {"id": "gif", "label": "Convert to GIF", "kind": "gif", "ext": "gif", "quality": "Animated GIF"},
+                {"id": "mp4_best", "label": f"Best HD MP4 ({h}p · Video + Audio)", "kind": "video", "ext": "mp4", "quality": f"{h}p", "direct_url": video_url},
+                {"id": "mp4_720" if h > 720 else "mp4_480", "label": f"{'720p' if h > 720 else '480p'} MP4", "kind": "video", "ext": "mp4", "quality": "720p" if h > 720 else "480p", "direct_url": video_url},
+                {"id": "mp3", "label": "Download Audio Only (MP3)", "kind": "audio", "ext": "mp3", "quality": "MP3 Audio", "direct_url": video_url},
+                {"id": "gif", "label": "Convert to GIF", "kind": "gif", "ext": "gif", "quality": "Animated GIF", "direct_url": video_url},
             ]
 
         if formats or images:
@@ -541,6 +608,7 @@ def _prepare_media_file_sync(
     title: str = "shortcraft_media",
     direct_url: Optional[str] = None,
 ) -> Dict[str, str]:
+    _cleanup_old_downloads()
     url = _validate_public_url(url)
     fmt_clean = (format_id or "").strip().lower()
     if not re.fullmatch(r"(mp3|gif|image|mp4_best|mp4_\d{3,4})", fmt_clean):
@@ -548,6 +616,70 @@ def _prepare_media_file_sync(
     format_id = fmt_clean
     slug = _safe_slug(title)
     key_hash = hashlib.sha256(f"{url}|{format_id}|{direct_url or ''}".encode("utf-8")).hexdigest()[:10]
+
+    # Dual-stream v.redd.it fetcher + FFmpeg merger (video + audio -> single MP4/MP3)
+    if direct_url and "v.redd.it" in direct_url.lower():
+        target_ext = "mp3" if format_id == "mp3" else ("gif" if format_id == "gif" else "mp4")
+        final_filename = f"{slug}_{format_id}_{key_hash}.{target_ext}"
+        final_path = DOWNLOADS_DIR / final_filename
+        if final_path.exists() and final_path.stat().st_size > 1024:
+            return {"filename": final_filename, "download_url": f"/api/downloader/files/{final_filename}?download=1", "ext": target_ext}
+
+        vid_tmp = DOWNLOADS_DIR / f"vr_vid_{key_hash}.mp4"
+        aud_tmp = DOWNLOADS_DIR / f"vr_aud_{key_hash}.mp4"
+        try:
+            _download_direct_asset_sync(direct_url, vid_tmp, referer=url)
+            with httpx.Client(follow_redirects=True, timeout=10.0, headers=BROWSER_HEADERS) as client:
+                aud_url = _resolve_vreddit_audio_url(client, direct_url)
+            has_aud = False
+            if aud_url:
+                try:
+                    _download_direct_asset_sync(aud_url, aud_tmp, referer=url)
+                    has_aud = True
+                except Exception:
+                    has_aud = False
+
+            if format_id == "mp3":
+                if not has_aud:
+                    raise ValueError("This Reddit video has no audio track to extract.")
+                proc = subprocess.run(
+                    [FFMPEG_EXE, "-y", "-i", str(aud_tmp), "-vn", "-c:a", "libmp3lame", "-q:a", "2", str(final_path)],
+                    capture_output=True, text=True, timeout=120,
+                )
+                if proc.returncode != 0:
+                    raise ValueError("MP3 extraction failed.")
+            elif format_id == "gif":
+                proc = subprocess.run(
+                    [
+                        FFMPEG_EXE, "-y", "-t", "20", "-i", str(vid_tmp),
+                        "-vf", "fps=15,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
+                        str(final_path),
+                    ],
+                    capture_output=True, text=True, timeout=120,
+                )
+                if proc.returncode != 0:
+                    raise ValueError("GIF conversion failed.")
+            else:
+                if has_aud:
+                    proc = subprocess.run(
+                        [
+                            FFMPEG_EXE, "-y", "-i", str(vid_tmp), "-i", str(aud_tmp),
+                            "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+                            "-movflags", "+faststart", "-shortest", str(final_path),
+                        ],
+                        capture_output=True, text=True, timeout=180,
+                    )
+                    if proc.returncode != 0:
+                        raise ValueError("FFmpeg stream merge failed.")
+                else:
+                    vid_tmp.replace(final_path)
+            return {"filename": final_filename, "download_url": f"/api/downloader/files/{final_filename}?download=1", "ext": target_ext}
+        except Exception:
+            final_path.unlink(missing_ok=True)
+            # Fall through to standard yt-dlp path below if direct v.redd.it merge fails
+        finally:
+            vid_tmp.unlink(missing_ok=True)
+            aud_tmp.unlink(missing_ok=True)
 
     if format_id == "image":
         target_src = direct_url or url
