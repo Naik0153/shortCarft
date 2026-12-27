@@ -1,0 +1,39 @@
+(function () {
+  const host = (window.location && window.location.hostname) || "";
+  const isLocal = host === "127.0.0.1" || host === "localhost" || host === "";
+  const API_BASE = isLocal ? "" : "https://shortcarft.onrender.com";
+  window.SHORTCRAFT_API_BASE = API_BASE;
+  if (!API_BASE) return;
+
+  function prefixApiUrls(val) {
+    if (typeof val === "string") {
+      return val.startsWith("/api/") ? API_BASE + val : val;
+    }
+    if (Array.isArray(val)) {
+      return val.map(prefixApiUrls);
+    }
+    if (val && typeof val === "object") {
+      const out = {};
+      for (const [k, v] of Object.entries(val)) {
+        out[k] = prefixApiUrls(v);
+      }
+      return out;
+    }
+    return val;
+  }
+
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async function (input, init) {
+    let target = input;
+    if (typeof input === "string" && input.startsWith("/api/")) {
+      target = API_BASE + input;
+    }
+    const resp = await origFetch(target, init);
+    const origJson = resp.json.bind(resp);
+    resp.json = async function () {
+      const parsed = await origJson();
+      return prefixApiUrls(parsed);
+    };
+    return resp;
+  };
+})();
