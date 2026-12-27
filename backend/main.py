@@ -38,7 +38,12 @@ from render_service import (
     start_render_job,
 )
 from storage_service import is_r2_configured
-from youtube_service import analyze_youtube_video, translate_transcript_segments
+from youtube_service import (
+    YouTubeExtractionError,
+    analyze_youtube_video,
+    detect_yt_js_environment,
+    translate_transcript_segments,
+)
 from shortsrank_service import (
     GenerateAIShotRequest,
     LinkImportRequest,
@@ -111,16 +116,34 @@ def _client_ip(request: Request) -> str:
 
 @app.exception_handler(RateLimitExceeded)
 async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
-    return JSONResponse(status_code=429, content={"detail": exc.message, "code": "RATE_LIMITED"})
+    return JSONResponse(
+        status_code=429,
+        content={"detail": exc.message, "code": "RATE_LIMITED", "error_code": "RATE_LIMITED"},
+        headers={"Retry-After": str(getattr(exc, "retry_after_seconds", 10))},
+    )
+
+
+@app.exception_handler(YouTubeExtractionError)
+async def youtube_error_handler(request: Request, exc: YouTubeExtractionError):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.message, "error_code": exc.code, "title": exc.title},
+    )
 
 
 @app.get("/api/health")
 async def health():
+    yt_env = detect_yt_js_environment()
     return {
         "status": "ok",
         "cache": cache_status(),
         "supabase_configured": is_supabase_configured(),
         "r2_configured": is_r2_configured(),
+        "youtube_runtime": {
+            "js_runtime": yt_env.get("runtime"),
+            "ejs_installed": yt_env.get("ejs_installed"),
+            "yt_dlp_version": yt_env.get("yt_dlp_version"),
+        },
     }
 
 
@@ -143,10 +166,12 @@ async def api_analyze(req: AnalyzeRequest, request: Request):
         except Exception:
             pass
         return analysis.model_dump()
+    except YouTubeExtractionError:
+        raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to analyze YouTube video: {exc}")
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to analyze YouTube video. Please try again shortly.")
 
 
 @app.post("/api/translate-captions")
@@ -176,8 +201,17 @@ async def api_preview_clip(req: PreviewRequest, request: Request):
     try:
         preview_url = await prepare_preview_clip(req)
         return {"preview_url": preview_url}
+    except YouTubeExtractionError:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to prepare preview clip: {exc}")
+        from youtube_service import classify_yt_error
+        classified = classify_yt_error(exc)
+        raise HTTPException(
+            status_code=classified.status_code,
+            detail=f"Failed to prepare preview clip: {classified.message}",
+        )
 
 
 @app.post("/api/render")
@@ -256,10 +290,12 @@ async def api_downloader_inspect(req: DownloaderInspectRequest, request: Request
     check_rate_limit(f"dl_inspect:{_client_ip(request)}", max_requests=40, window_seconds=60)
     try:
         return await inspect_media_url(req.url)
+    except YouTubeExtractionError:
+        raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Could not inspect URL: {exc}")
+    except Exception:
+        raise HTTPException(status_code=500, detail="Could not inspect that URL right now. Ensure the link is public and try again.")
 
 
 @app.post("/api/downloader/prepare")
@@ -267,10 +303,12 @@ async def api_downloader_prepare(req: DownloaderPrepareRequest, request: Request
     check_rate_limit(f"dl_prep:{_client_ip(request)}", max_requests=25, window_seconds=60)
     try:
         return await prepare_media_file(req.url, req.format_id, req.title, req.direct_url)
+    except YouTubeExtractionError:
+        raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Download preparation failed: {exc}")
+    except Exception:
+        raise HTTPException(status_code=500, detail="Download preparation failed. Please try another format or public URL.")
 
 
 @app.get("/api/downloader/files/{filename}")
@@ -348,6 +386,8 @@ async def api_shortsrank_import_link(req: LinkImportRequest, request: Request):
     check_rate_limit(f"sr_import:{_client_ip(request)}", max_requests=25, window_seconds=60)
     try:
         return await import_link_media(req.url)
+    except YouTubeExtractionError:
+        raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

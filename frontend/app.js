@@ -110,6 +110,11 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+function formatApiError(data, fallback) {
+  if (data && data.title && data.detail) return `${data.title}: ${data.detail}`;
+  return (data && data.detail) || fallback;
+}
+
 async function apiFetch(url, options = {}) {
   return fetch(url, options);
 }
@@ -357,7 +362,7 @@ async function loadClipPreviewVideo(clip) {
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
-      throw new Error(err.detail || "Preview failed");
+      throw new Error(formatApiError(err, "Preview failed"));
     }
     const data = await resp.json();
     if (reqId !== state.previewRequestId || state.activeClip?.id !== clip.id) {
@@ -1352,8 +1357,8 @@ function initAnalyzeForm() {
           api_key: ai.api_key || null,
         }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.detail || "Analysis failed");
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(formatApiError(data, "Analysis failed"));
 
       state.analysis = data;
       state.previewCache.clear();

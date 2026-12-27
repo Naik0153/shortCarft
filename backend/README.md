@@ -1,46 +1,25 @@
-# ShortCraft Backend (FastAPI + FFmpeg 4K + Redis + Supabase + R2 + Stripe)
+# ShortCraft Backend (FastAPI + FFmpeg + yt-dlp + Redis)
 
-Python FastAPI backend powering YouTube ingestion, 4K vertical MP4 rendering, Redis caching, Supabase auth/PostgreSQL persistence, Cloudflare R2 media uploads, and Stripe credit billing.
+Python FastAPI backend powering **Shorts Studio** (`/`), **ShortsRank** (`/shortsrank`), and **ShortCraft Video Downloader** (`/downloader`).
 
 ## Modules
 
-- **`main.py`**: FastAPI application, dependency-injected auth (`require_user`), rate-limit & credit-exhaustion (`402`) exception handlers, no-cache middleware for frontend assets, and REST endpoints.
-- **`cache_service.py`**: Redis client (`REDIS_URL`) with automatic reconnection and thread-safe in-memory TTL fallback (`512`-entry cap) when no Redis server is reachable.
-- **`db_service.py`**: Dual-mode persistence supporting **Supabase Auth + PostgREST** in production and **SQLite (`cache/shortcraft.db`)** locally. Handles signup/login, monthly credit resets + rollover, atomic credit deduction, 80%/100% usage alerts, transaction ledger, and video/clip metadata.
-- **`plans.py`**: Plan definitions (`free`, `pro`, `team`), top-up packs (`topup_250`, `topup_1000`), credit cost table, and strict disposable-email domain & subdomain validation (`DISPOSABLE_EMAIL_DOMAINS`).
-- **`rate_limiter.py`**: Redis `INCR` + `EXPIRE` atomic rate limiter (with in-memory deque fallback) protecting auth, analysis, translation, and render endpoints.
-- **`youtube_service.py`**: Uses `yt-dlp` (with Node.js EJS solver) to fetch metadata, YouTube Most-Replayed heatmaps, license info (`Creative Commons` vs `Standard`), and `json3`/`vtt` word-level transcripts; supports `virality`, `chronological`, `sequential`, and `heatmap` divide orders plus 19-language translation.
-- **`render_service.py`**: Uses `yt-dlp` + bundled `ffmpeg.exe` (`imageio-ffmpeg`) to render **4K UHD (`2160×3840`)** and `1080p` vertical MP4s with `.ass` word-highlighted captions, Unicode font mapping (`Nirmala UI`, `Microsoft YaHei`, `Yu Gothic`, `Malgun Gothic`, `Tahoma`), permanent Free-plan watermark, `hqdn3d` + `cas` sharpening, color looks, motion pulse, studio voice compression (`acompressor`), `-14 LUFS` loudness normalization, and `.jpg` thumbnail extraction.
-- **`storage_service.py`**: Uploads `originals/`, `clips/`, and `thumbnails/` to **Cloudflare R2** via `boto3` S3v4 API, returning public or 7-day presigned URLs (with local `/api/media/...` fallback).
-- **`billing_service.py`**: Stripe Checkout sessions, Customer Portal sessions, and webhook handler (`checkout.session.completed`, `invoice.paid`, `customer.subscription.deleted`).
-
-## Redis Cache Keys & TTLs
-
-| Key Pattern | Purpose | TTL |
-| --- | --- | --- |
-| `shortcraft:analyze:<hash>` | YouTube metadata, heatmap, transcript & clips | `6h` (`21600s`) |
-| `shortcraft:tx:<hash>` | Translated caption lines per target language | `24h` (`86400s`) |
-| `shortcraft:preview:<hash>` | Prepared MP4 preview URL | `6h` (`21600s`) |
-| `shortcraft:profile:<user_id>` | Authenticated user profile & credit balance | `60s` (invalidated on credit change) |
-| `shortcraft:sb_auth_token:<hash>` | Supabase bearer token -> `user_id` mapping | `45s` |
-| `shortcraft:job:<job_id>` | Render job progress, status & output URLs | `1h` (`3600s`) |
-| `shortcraft:plans:v1` | Plans, top-ups & pricing config | `5m` (`300s`) |
-| `shortcraft:rl:<scope>` | Rate-limit request counters | Window (`60s`) |
+- **`main.py`**: FastAPI application, `SelectiveGZipMiddleware` (compresses JSON/HTML/CSS/JS while leaving media Range streams uncompressed), no-cache middleware for frontend assets, rate-limit handler, and REST endpoints.
+- **`youtube_service.py`**: Uses `yt-dlp` (with Node.js EJS solver and optional `resolve_cookies_file()` support) to fetch metadata, Most-Replayed heatmaps, license info, and `json3`/`vtt` word-level transcripts; keeps YouTube Shorts at full original duration (`full-short`) and auto-flags vertical/Shorts scale (`is_short`), plus 19-language translation.
+- **`render_service.py`**: Uses `yt-dlp` + bundled `ffmpeg.exe` (`imageio-ffmpeg`) to render **4K UHD (`2160×3840`)** and `1080p` vertical MP4s with `.ass` word-highlighted captions, Unicode font mapping, `Original Scale` / `Full Screen (9:16)` / `Fit + Soft Blur` framing, sub-pixel `zoompan`, creator watermark & handle overlays, studio audio compression, `-14 LUFS` loudness normalization, and `.jpg` thumbnail extraction.
+- **`shortsrank_service.py`**: Powers ShortsRank AI narration (`edge_tts` + Windows `System.Speech` offline fallback), procedural 9:16 `AI Shots`, media upload & public link import, starter sample seeding, per-clip speed (`setpts` / `atempo`), explicit countdown line spacing (`\pos`), emoji color preservation (`_ass_esc_keep_emoji`), and CSS-matched libass `Fontsize` rendering.
+- **`downloader_service.py`**: Inspects and downloads public media (`MP4`, `MP3`, `GIF`, images) across YouTube, Reddit, Instagram, Pinterest, RedGifs, Imgur, Giphy, Streamable, and Suno AI.
+- **`cache_service.py`**: Redis client (`REDIS_URL`) with automatic reconnection and thread-safe in-memory TTL fallback (`512`-entry cap).
+- **`rate_limiter.py`**: Redis `INCR` + `EXPIRE` rate limiter with in-memory deque fallback.
+- **`storage_service.py`** / **`db_service.py`**: Optional Cloudflare R2 storage and Supabase/SQLite video metadata persistence.
 
 ## Key API Endpoints
 
-- `GET /api/health` — Returns service health, `cache.backend` (`redis` or `memory-fallback`), and integration flags (`supabase_configured`, `r2_configured`, `stripe_configured`).
-- `POST /api/auth/signup` / `POST /api/auth/login` / `GET /api/auth/me`
-- `GET /api/plans` / `GET /api/billing/transactions` / `GET /api/library/clips`
-- `POST /api/billing/checkout` / `POST /api/billing/portal` / `POST /api/webhooks/stripe`
-- `POST /api/analyze` *(1 credit)*
-- `POST /api/translate-captions` *(1 credit)*
-- `POST /api/preview-clip` / `POST /api/upload-audio`
-- `POST /api/render` *(1 credit)* / `POST /api/render/batch` *(1 credit per clip)* / `GET /api/jobs/{job_id}`
+- `GET /api/health` — Service health, `cache.backend`, and optional integration flags.
+- **Shorts Studio**: `POST /api/analyze`, `POST /api/translate-captions`, `POST /api/preview-clip`, `POST /api/upload-audio`, `POST /api/render`, `POST /api/render/batch`, `GET /api/jobs/{job_id}`, `GET /api/media/...`
+- **ShortsRank**: `POST /api/shortsrank/tts`, `POST /api/shortsrank/generate-ai`, `POST /api/shortsrank/upload-media`, `POST /api/shortsrank/import-link`, `GET /api/shortsrank/samples`, `POST /api/shortsrank/render`, `GET /api/shortsrank/media/{filename}`, `GET /api/shortsrank/renders/{filename}`
+- **Downloader**: `POST /api/downloader/inspect`, `POST /api/downloader/prepare`, `GET /api/downloader/files/{filename}`
 
-## Running Tests
+## Optional Local YouTube Cookies Configuration
 
-```powershell
-.\.venv\Scripts\python.exe -u test_pipeline.py
-.\.venv\Scripts\python.exe -u test_saas_e2e.py
-```
+YouTube cookies are **strictly optional** and intended only for controlled local development. The server starts and operates normally with no `cookies.txt` and an empty `YOUTUBE_COOKIES_FILE` value. Public visitors are never asked to supply cookies, and cookies/secrets are never exposed to frontend routes, logs, or API responses. For local development only, you may set `YOUTUBE_COOKIES_FILE` (or `YOUTUBE_COOKIES_FROM_BROWSER`, e.g. `brave` or `chrome`) in `backend/.env`. When YouTube denies unauthenticated access (e.g., bot/sign-in verification), endpoints return a controlled `400` error without crashing the server or affecting unrelated workspaces.

@@ -93,7 +93,20 @@ def cache_get_json(key: str) -> Optional[Any]:
         return json.loads(payload)
 
 
+def _is_sensitive_or_error_payload(value: Any) -> bool:
+    """Prevent caching error responses or sensitive auth fields."""
+    if not isinstance(value, dict):
+        return False
+    if value.get("error_code") or (isinstance(value.get("detail"), str) and len(value) <= 3):
+        return True
+    lowered_keys = {str(k).lower() for k in value.keys()}
+    sensitive_markers = ("cookie", "cookies", "po_token", "token", "password", "secret", "api_key")
+    return any(any(m in k for m in sensitive_markers) for k in lowered_keys)
+
+
 def cache_set_json(key: str, value: Any, ttl_seconds: int = 3600) -> None:
+    if ttl_seconds <= 0 or _is_sensitive_or_error_payload(value):
+        return
     payload = json.dumps(value, ensure_ascii=False, default=str)
     client = get_redis_client()
     if client is not None:

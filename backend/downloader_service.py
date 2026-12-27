@@ -80,22 +80,18 @@ def _safe_slug(text: str, fallback: str = "shortcraft_media") -> str:
     return cleaned[:48] or fallback
 
 
-def _base_ydl_opts() -> dict:
-    opts: dict = {
-        "quiet": True,
-        "no_warnings": True,
-        "ffmpeg_location": str(BIN_DIR) if BIN_DIR.exists() else None,
-        "merge_output_format": "mp4",
-        "overwrites": True,
-        "retries": 4,
-        "fragment_retries": 4,
-        "socket_timeout": 20,
-        "concurrent_fragment_downloads": 4,
-    }
-    node_path = shutil.which("node")
-    if node_path:
-        opts["js_runtimes"] = {"node": {"path": node_path}}
-    return {k: v for k, v in opts.items() if v is not None}
+def _base_ydl_opts(capture_logger: Optional[Any] = None) -> dict:
+    from youtube_service import build_yt_dlp_base_opts
+
+    return build_yt_dlp_base_opts(
+        capture_logger=capture_logger,
+        extra={
+            "ffmpeg_location": str(BIN_DIR) if BIN_DIR.exists() else None,
+            "merge_output_format": "mp4",
+            "overwrites": True,
+            "concurrent_fragment_downloads": 4,
+        },
+    )
 
 
 def _extract_meta_tags(html_text: str) -> Dict[str, List[str]]:
@@ -411,8 +407,10 @@ def _inspect_media_url_sync(url: str) -> Dict[str, Any]:
 
     # Universal yt-dlp extraction (Reddit, Instagram, Pinterest, RedGifs, Imgur, Streamable, YouTube)
     ydl_err: Optional[str] = None
+    from youtube_service import YouTubeExtractionError, _YtdlpCaptureLogger, classify_yt_error
+    cap = _YtdlpCaptureLogger() if platform == "youtube" else None
     try:
-        opts = {**_base_ydl_opts(), "skip_download": True, "ignoreerrors": True}
+        opts = {**_base_ydl_opts(capture_logger=cap), "skip_download": True, "ignoreerrors": platform != "youtube"}
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
         if info:
@@ -441,8 +439,15 @@ def _inspect_media_url_sync(url: str) -> Dict[str, Any]:
                     "formats": formats,
                     "images": images,
                 }
+    except YouTubeExtractionError:
+        raise
     except Exception as exc:
         ydl_err = str(exc)
+        if platform == "youtube":
+            raise classify_yt_error(exc, cap.warnings + cap.errors if cap else None) from exc
+
+    if platform == "youtube":
+        raise classify_yt_error(Exception(ydl_err or "YouTube extraction failed"), cap.warnings + cap.errors if cap else None)
 
     # Fallback: OpenGraph scraping for image/video pins & posts (Pinterest, Instagram, Imgur)
     try:
@@ -520,6 +525,10 @@ def _prepare_media_file_sync(
     direct_url: Optional[str] = None,
 ) -> Dict[str, str]:
     url = _validate_public_url(url)
+    fmt_clean = (format_id or "").strip().lower()
+    if not re.fullmatch(r"(mp3|gif|image|mp4_best|mp4_\d{3,4})", fmt_clean):
+        raise ValueError("Unsupported format requested. Choose MP4, MP3, GIF, or Image.")
+    format_id = fmt_clean
     slug = _safe_slug(title)
     key_hash = hashlib.sha256(f"{url}|{format_id}|{direct_url or ''}".encode("utf-8")).hexdigest()[:10]
 
@@ -586,8 +595,16 @@ def _prepare_media_file_sync(
             except Exception:
                 _download_direct_asset_sync(direct_url, src_path, referer=url)
     else:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.download([url])
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([url])
+        except Exception as exc:
+            for leftover in DOWNLOADS_DIR.glob(f"src_{key_hash}.*"):
+                leftover.unlink(missing_ok=True)
+            if detect_platform(url) == "youtube":
+                from youtube_service import classify_yt_error
+                raise classify_yt_error(exc) from exc
+            raise
 
     candidates = [
         p for p in DOWNLOADS_DIR.glob(f"src_{key_hash}.*")

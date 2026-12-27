@@ -7,9 +7,14 @@ from cache_service import get_redis_client
 
 
 class RateLimitExceeded(Exception):
-    def __init__(self, message: str = "Too many requests. Please slow down and try again shortly."):
+    def __init__(
+        self,
+        message: str = "Too many requests. Please slow down and try again shortly.",
+        retry_after_seconds: int = 10,
+    ):
         super().__init__(message)
         self.message = message
+        self.retry_after_seconds = max(1, int(retry_after_seconds))
 
 
 _LOCK = threading.Lock()
@@ -28,8 +33,10 @@ def check_rate_limit(key: str, max_requests: int, window_seconds: int) -> None:
             if ttl is None or int(ttl) < 0:
                 client.expire(rkey, window_seconds)
             if int(count) > max_requests:
+                wait_sec = max(1, int(ttl) if ttl and int(ttl) > 0 else window_seconds)
                 raise RateLimitExceeded(
-                    f"Rate limit exceeded ({max_requests} requests per {window_seconds}s). Please wait a moment."
+                    f"Rate limit exceeded ({max_requests} requests per {window_seconds}s). Please wait {wait_sec}s.",
+                    retry_after_seconds=wait_sec,
                 )
             return
         except RateLimitExceeded:
@@ -47,7 +54,9 @@ def check_rate_limit(key: str, max_requests: int, window_seconds: int) -> None:
         while dq and dq[0] < cutoff:
             dq.popleft()
         if len(dq) >= max_requests:
+            wait_sec = max(1, int(window_seconds - (now - dq[0])) + 1)
             raise RateLimitExceeded(
-                f"Rate limit exceeded ({max_requests} requests per {window_seconds}s). Please wait a moment."
+                f"Rate limit exceeded ({max_requests} requests per {window_seconds}s). Please wait {wait_sec}s.",
+                retry_after_seconds=wait_sec,
             )
         dq.append(now)

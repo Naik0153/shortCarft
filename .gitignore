@@ -17,5 +17,8 @@ backend/cache/
 
 # Environment & OS files
 .env
+backend/.env
+backend/cookies.txt
+cookies.txt
 .DS_Store
 Thumbs.db

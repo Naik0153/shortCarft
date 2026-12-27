@@ -1,4 +1,4 @@
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -82,6 +82,7 @@ class AnalyzeResponse(BaseModel):
     is_short: bool = False
     source_width: Optional[int] = None
     source_height: Optional[int] = None
+    available_formats: List[Dict[str, Any]] = Field(default_factory=list)
 
 
 class TranslateCaptionsRequest(BaseModel):

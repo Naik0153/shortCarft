@@ -131,7 +131,8 @@ async function prepareAndSaveAsset(formatId, directUrl = null, triggerBtn = null
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      throw new Error(data.detail || "Could not prepare download.");
+      const msg = data.title && data.detail ? `${data.title}: ${data.detail}` : (data.detail || "Could not prepare download.");
+      throw new Error(msg);
     }
     triggerAttachmentDownload(data.download_url, data.filename);
     readyBanner.innerHTML = `Ready! Saving <strong>${escapeHtml(data.filename)}</strong> — <a href="${escapeHtml(data.download_url)}" download="${escapeHtml(data.filename)}">Click here if download didn't start</a>.`;
@@ -312,7 +313,8 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        throw new Error(data.detail || "Could not extract media from that link.");
+        const msg = data.title && data.detail ? `${data.title}: ${data.detail}` : (data.detail || "Could not extract media from that link.");
+        throw new Error(msg);
       }
       if (data.platform && PLATFORM_CONFIG[data.platform]) {
         setActivePlatform(data.platform, false);

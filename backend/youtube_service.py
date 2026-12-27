@@ -1,11 +1,18 @@
+import asyncio
 import html
+import importlib.util
 import json
+import logging
 import os
 import re
 import shutil
+import threading
 import uuid
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
+
+logger = logging.getLogger("shortcraft.youtube")
 
 import httpx
 import yt_dlp
@@ -71,6 +78,35 @@ STOPWORDS = {
     "have", "has", "had", "do", "does", "did", "can", "could", "would", "should",
     "what", "when", "where", "who", "which", "there", "here", "from", "up", "out",
 }
+
+
+def validate_youtube_url(url: str) -> Tuple[str, str]:
+    """Validate a YouTube URL before extraction and return (video_id, canonical_url)."""
+    raw = (url or "").strip()
+    if not raw:
+        raise ValueError("Please enter a YouTube URL.")
+    if len(raw) > 2048:
+        raise ValueError("YouTube URL is too long.")
+    candidate = raw if re.match(r"^https?://", raw, re.IGNORECASE) else f"https://{raw}"
+    parsed = urlparse(candidate)
+    host = (parsed.netloc or "").lower().split(":")[0]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", raw):
+        if parsed.scheme not in ("http", "https") or not host:
+            raise ValueError("Invalid YouTube URL. Paste a valid watch, shorts, live, or youtu.be link.")
+        allowed = (
+            host == "youtu.be"
+            or host.endswith(".youtu.be")
+            or host == "youtube.com"
+            or host.endswith(".youtube.com")
+            or host == "youtube-nocookie.com"
+            or host.endswith(".youtube-nocookie.com")
+        )
+        if not allowed:
+            raise ValueError("URL must be a valid youtube.com or youtu.be link.")
+    video_id = extract_video_id(raw)
+    if not video_id:
+        raise ValueError("Invalid YouTube URL. Paste a valid watch, shorts, live, or youtu.be link.")
+    return video_id, f"https://www.youtube.com/watch?v={video_id}"
 
 
 def extract_video_id(url: str) -> Optional[str]:
@@ -992,10 +1028,346 @@ Transcript:
     return clips, used_mode
 
 
+class YouTubeExtractionError(Exception):
+    """Structured, safe YouTube extraction error with classification code and HTTP status."""
+
+    def __init__(self, code: str, title: str, message: str, status_code: int = 422):
+        super().__init__(message)
+        self.code = code
+        self.title = title
+        self.message = message
+        self.status_code = status_code
+
+
+class _YtdlpCaptureLogger:
+    """Capture yt-dlp warnings and errors without exposing tokens or paths to clients."""
+
+    def __init__(self) -> None:
+        self.warnings: List[str] = []
+        self.errors: List[str] = []
+
+    def debug(self, msg: str) -> None:
+        return
+
+    def info(self, msg: str) -> None:
+        return
+
+    def warning(self, msg: str) -> None:
+        if msg:
+            self.warnings.append(str(msg))
+
+    def error(self, msg: str) -> None:
+        if msg:
+            self.errors.append(str(msg))
+
+
+_JS_ENV_LOCK = threading.Lock()
+_JS_ENV_LOGGED = False
+_ANALYZE_LOCK = threading.Lock()
+_INFLIGHT_ANALYZE: Dict[str, asyncio.Future] = {}
+
+
+def detect_yt_js_environment() -> Dict[str, Any]:
+    """Detect available JS runtime and EJS challenge solver dependencies."""
+    global _JS_ENV_LOGGED
+    override = (os.getenv("YOUTUBE_JS_RUNTIME") or "").strip().lower()
+    candidates = [override] if override else ["node", "deno", "bun", "quickjs"]
+    runtime_name: Optional[str] = None
+    runtime_path: Optional[str] = None
+
+    for name in candidates:
+        if not name:
+            continue
+        exe_names = ["qjs", "quickjs"] if name == "quickjs" else [name]
+        for exe in exe_names:
+            found = shutil.which(exe)
+            if found:
+                runtime_name = name
+                runtime_path = found
+                break
+        if runtime_name:
+            break
+
+    ejs_installed = importlib.util.find_spec("yt_dlp_ejs") is not None
+    remote_raw = (os.getenv("YOUTUBE_EJS_REMOTE_COMPONENTS") or "ejs:github").strip()
+    remote_enabled = bool(remote_raw and remote_raw.lower() not in ("none", "off", "false", "0"))
+
+    with _JS_ENV_LOCK:
+        if not _JS_ENV_LOGGED:
+            _JS_ENV_LOGGED = True
+            if not runtime_name:
+                logger.warning(
+                    "No supported JavaScript runtime (node, deno, bun, quickjs) detected for yt-dlp EJS challenge solving."
+                )
+            elif not ejs_installed:
+                logger.warning(
+                    "Python package 'yt-dlp-ejs' is not installed; falling back to remote_components=%s when enabled.",
+                    remote_raw if remote_enabled else "disabled",
+                )
+            else:
+                logger.info(
+                    "yt-dlp JS challenge runtime ready: runtime=%s ejs_package=installed remote_components=%s",
+                    runtime_name,
+                    remote_enabled,
+                )
+
+    return {
+        "runtime": runtime_name,
+        "runtime_path": runtime_path,
+        "ejs_installed": ejs_installed,
+        "remote_components": remote_raw if remote_enabled else None,
+        "yt_dlp_version": getattr(yt_dlp.version, "__version__", "unknown"),
+    }
+
+
+def resolve_optional_po_tokens() -> List[str]:
+    """Read optional documented PO Token specs from YOUTUBE_PO_TOKEN without logging secrets."""
+    raw = (os.getenv("YOUTUBE_PO_TOKEN") or "").strip()
+    if not raw:
+        return []
+    tokens = [part.strip() for part in re.split(r"[,;]+", raw) if part.strip() and "+" in part]
+    return tokens
+
+
+def resolve_cookies_file() -> Optional[Path]:
+    """Return an optional local Netscape cookies.txt path if configured or present in backend/."""
+    env_val = (os.getenv("YOUTUBE_COOKIES_FILE") or "").strip()
+    if env_val:
+        p = Path(env_val)
+        if not p.exists() or not p.is_file() or not os.access(p, os.R_OK) or p.stat().st_size == 0:
+            logger.warning("Configured YOUTUBE_COOKIES_FILE is missing, empty, or unreadable.")
+            raise YouTubeExtractionError(
+                code="YOUTUBE_AUTH_REQUIRED",
+                title="YouTube Authentication Configuration Error",
+                message="Configured server YouTube authentication file is missing or unreadable.",
+                status_code=500,
+            )
+        return p
+    local_p = Path(__file__).resolve().parent / "cookies.txt"
+    if local_p.exists() and local_p.is_file() and os.access(local_p, os.R_OK) and local_p.stat().st_size > 0:
+        return local_p
+    return None
+
+
+def apply_optional_yt_cookies(ydl_opts: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach optional local-dev cookiefile or cookiesfrombrowser to yt-dlp options without exposing secrets."""
+    cookies_file = resolve_cookies_file()
+    if cookies_file:
+        ydl_opts["cookiefile"] = str(cookies_file)
+        return ydl_opts
+
+    browser_spec = (os.getenv("YOUTUBE_COOKIES_FROM_BROWSER") or "").strip()
+    if browser_spec:
+        # Format: "brave" or "chrome:Profile 1"
+        parts = [p.strip() for p in browser_spec.split(":", 1) if p.strip()]
+        if parts:
+            ydl_opts["cookiesfrombrowser"] = tuple(parts)
+    return ydl_opts
+
+
+def build_yt_dlp_base_opts(
+    *,
+    capture_logger: Optional[_YtdlpCaptureLogger] = None,
+    include_cookies: bool = True,
+    extra: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Build consistent yt-dlp options with JS runtime, optional PO Token, and optional cookies."""
+    env_info = detect_yt_js_environment()
+    opts: Dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": capture_logger is None,
+        "socket_timeout": 20,
+        "retries": 4,
+        "fragment_retries": 4,
+    }
+    if capture_logger is not None:
+        opts["logger"] = capture_logger
+    if env_info.get("runtime") and env_info.get("runtime_path"):
+        opts["js_runtimes"] = {env_info["runtime"]: {"path": env_info["runtime_path"]}}
+    if env_info.get("remote_components"):
+        opts["remote_components"] = {env_info["remote_components"]}
+
+    po_tokens = resolve_optional_po_tokens()
+    clients_raw = (os.getenv("YOUTUBE_PLAYER_CLIENTS") or "").strip()
+    yt_args: Dict[str, Any] = {}
+    if po_tokens:
+        yt_args["po_token"] = po_tokens
+    if clients_raw:
+        clients = [c.strip() for c in clients_raw.split(",") if c.strip()]
+        if clients:
+            yt_args["player_client"] = clients
+    if yt_args:
+        opts["extractor_args"] = {"youtube": yt_args}
+
+    if include_cookies:
+        apply_optional_yt_cookies(opts)
+
+    if extra:
+        for k, v in extra.items():
+            if k == "extractor_args" and isinstance(v, dict) and isinstance(opts.get("extractor_args"), dict):
+                merged = {**opts["extractor_args"]}
+                for ek, ev in v.items():
+                    if ek in merged and isinstance(merged[ek], dict) and isinstance(ev, dict):
+                        merged[ek] = {**merged[ek], **ev}
+                    else:
+                        merged[ek] = ev
+                opts["extractor_args"] = merged
+            else:
+                opts[k] = v
+    return {k: v for k, v in opts.items() if v is not None}
+
+
+def classify_yt_error(exc: Exception, warnings: Optional[List[str]] = None) -> YouTubeExtractionError:
+    """Classify raw yt-dlp/network errors into safe, actionable YouTubeExtractionError codes."""
+    if isinstance(exc, YouTubeExtractionError):
+        return exc
+
+    combined = " ".join([str(exc or ""), *(warnings or [])]).lower()
+
+    if ("confirm you" in combined and "not a bot" in combined) or "sign in to confirm you" in combined:
+        return YouTubeExtractionError(
+            code="YOUTUBE_BOT_VERIFICATION_REQUIRED",
+            title="YouTube Verification Required",
+            message=(
+                "YouTube is currently preventing unauthenticated access to this video (bot verification required). "
+                "Try another publicly accessible video or upload your own video."
+            ),
+            status_code=403,
+        )
+    if "po token" in combined or "gvs" in combined and "token" in combined or "potoken" in combined:
+        return YouTubeExtractionError(
+            code="YOUTUBE_PO_TOKEN_REQUIRED",
+            title="YouTube PO Token Required",
+            message=(
+                "YouTube requested a Proof-of-Origin (PO) token for this stream. "
+                "Try another publicly accessible video or upload your own video."
+            ),
+            status_code=403,
+        )
+    if "private video" in combined or "this video is private" in combined:
+        return YouTubeExtractionError(
+            code="YOUTUBE_PRIVATE_VIDEO",
+            title="Private YouTube Video",
+            message="This YouTube video is private and cannot be accessed.",
+            status_code=403,
+        )
+    if (
+        "members-only" in combined
+        or "join this channel" in combined
+        or "confirm your age" in combined
+        or "age-restricted" in combined
+        or "sign in to view" in combined
+        or "login_required" in combined
+    ):
+        return YouTubeExtractionError(
+            code="YOUTUBE_AUTH_REQUIRED",
+            title="YouTube Sign-In Required",
+            message="This YouTube video requires sign-in, membership, or age verification and cannot be accessed publicly.",
+            status_code=403,
+        )
+    if (
+        "not available in your country" in combined
+        or "uploader has not made this video available" in combined
+        or "geo-restricted" in combined
+        or "blocked it in your country" in combined
+    ):
+        return YouTubeExtractionError(
+            code="YOUTUBE_REGION_RESTRICTED",
+            title="Region-Restricted Video",
+            message="This YouTube video is restricted in the server's region and cannot be accessed.",
+            status_code=403,
+        )
+    if (
+        "video unavailable" in combined
+        or "has been removed" in combined
+        or "does not exist" in combined
+        or "account associated with this video has been terminated" in combined
+        or "copyright claim" in combined
+    ):
+        return YouTubeExtractionError(
+            code="YOUTUBE_VIDEO_UNAVAILABLE",
+            title="YouTube Video Unavailable",
+            message="This YouTube video is unavailable or has been removed.",
+            status_code=404,
+        )
+    if "http error 429" in combined or "too many requests" in combined or "rate limit" in combined:
+        return YouTubeExtractionError(
+            code="YOUTUBE_RATE_LIMITED",
+            title="YouTube Rate Limited",
+            message="YouTube temporarily rate-limited requests from this server. Please wait a moment and try again.",
+            status_code=429,
+        )
+    if "http error 403" in combined or "403: forbidden" in combined:
+        return YouTubeExtractionError(
+            code="YOUTUBE_HTTP_403",
+            title="YouTube Access Denied (403)",
+            message="YouTube denied media stream access (HTTP 403) for this video. Try another public link or upload a clip.",
+            status_code=403,
+        )
+    if any(
+        tok in combined
+        for tok in (
+            "timed out",
+            "timeout",
+            "connection",
+            "network",
+            "name resolution",
+            "temporary failure in name",
+            "urlopen error",
+            "ssl",
+            "eof occurred",
+            "remote end closed",
+        )
+    ):
+        return YouTubeExtractionError(
+            code="YOUTUBE_NETWORK_ERROR",
+            title="YouTube Network Error",
+            message="Temporary network failure while reaching YouTube. Please try again in a moment.",
+            status_code=503,
+        )
+    return YouTubeExtractionError(
+        code="YOUTUBE_EXTRACTION_FAILED",
+        title="YouTube Extraction Failed",
+        message="Could not extract this YouTube video right now. Please try another public URL or upload your own video.",
+        status_code=422,
+    )
+
+
+def sanitize_yt_error(exc: Exception) -> str:
+    """Convert raw yt-dlp/network errors into safe user-facing messages without CLI flags or cookie paths."""
+    return classify_yt_error(exc).message
+
+
+def _summarize_available_formats(info: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Inspect yt-dlp formats and return clean, deduplicated available resolution/audio options."""
+    fmts = info.get("formats") or []
+    best_by_height: Dict[int, Dict[str, Any]] = {}
+    has_audio = False
+    for f in fmts:
+        vcodec = f.get("vcodec") or "none"
+        acodec = f.get("acodec") or "none"
+        if acodec != "none":
+            has_audio = True
+        h = f.get("height")
+        if vcodec != "none" and h and int(h) >= 144:
+            h_int = int(h)
+            prev = best_by_height.get(h_int)
+            fps = int(f.get("fps") or 0)
+            if prev is None or fps > prev.get("fps", 0):
+                best_by_height[h_int] = {
+                    "height": h_int,
+                    "fps": fps,
+                    "ext": f.get("ext") or "mp4",
+                    "has_audio": acodec != "none",
+                }
+    summary = [best_by_height[h] for h in sorted(best_by_height.keys(), reverse=True)]
+    if has_audio:
+        summary.append({"kind": "audio", "ext": "m4a"})
+    return summary
+
+
 async def analyze_youtube_video(req: AnalyzeRequest) -> AnalyzeResponse:
-    video_id = extract_video_id(req.url)
-    if not video_id:
-        raise ValueError("Invalid YouTube URL. Paste a valid watch, shorts, live, or youtu.be link.")
+    video_id, canonical_url = validate_youtube_url(req.url)
 
     cache_key = make_cache_key(
         "analyze",
@@ -1008,7 +1380,7 @@ async def analyze_youtube_video(req: AnalyzeRequest) -> AnalyzeResponse:
     )
     if not req.api_key:
         cached = cache_get_json(cache_key)
-        if cached:
+        if cached and not cached.get("error_code"):
             res_cached = AnalyzeResponse(**cached)
             if "/shorts/" in req.url.lower():
                 res_cached.is_short = True
@@ -1024,23 +1396,100 @@ async def analyze_youtube_video(req: AnalyzeRequest) -> AnalyzeResponse:
             if not stale_trimmed_short:
                 return res_cached
 
-    canonical_url = f"https://www.youtube.com/watch?v={video_id}"
+    # Singleflight deduplication so simultaneous identical requests do not hammer YouTube
+    loop = asyncio.get_running_loop()
+    created_future = False
+    with _ANALYZE_LOCK:
+        fut = _INFLIGHT_ANALYZE.get(cache_key)
+        if fut is None and not req.api_key:
+            fut = loop.create_future()
+            _INFLIGHT_ANALYZE[cache_key] = fut
+            created_future = True
 
-    node_path = shutil.which("node")
-    ydl_opts: Dict[str, Any] = {
-        "quiet": True,
-        "no_warnings": True,
-        "skip_download": True,
-        "writesubtitles": True,
-        "writeautomaticsub": True,
-        "subtitlesformat": "json3/vtt/best",
-        "remote_components": {"ejs:github"},
+    if fut is not None and not created_future:
+        return await asyncio.shield(fut)
+
+    try:
+        result = await _analyze_youtube_video_impl(req, video_id, canonical_url, cache_key)
+        if fut is not None and not fut.done():
+            fut.set_result(result)
+        return result
+    except Exception as exc:
+        if fut is not None and not fut.done():
+            fut.set_exception(exc)
+        raise
+    finally:
+        if created_future:
+            with _ANALYZE_LOCK:
+                if _INFLIGHT_ANALYZE.get(cache_key) is fut:
+                    _INFLIGHT_ANALYZE.pop(cache_key, None)
+
+
+def _extract_youtube_info_sync(canonical_url: str, video_id: str) -> Dict[str, Any]:
+    """Run yt-dlp metadata/subtitle extraction with captured diagnostics and safe client fallback."""
+    attempt_extras: List[Dict[str, Any]] = [
+        {
+            "skip_download": True,
+            "writesubtitles": True,
+            "writeautomaticsub": True,
+            "subtitlesformat": "json3/vtt/best",
+        },
+        {
+            "skip_download": True,
+            "writesubtitles": True,
+            "writeautomaticsub": True,
+            "subtitlesformat": "json3/vtt/best",
+            "extractor_args": {"youtube": {"player_client": ["tv", "mweb", "android_vr"]}},
+        },
+    ]
+
+    last_err: Optional[YouTubeExtractionError] = None
+    non_retryable = {
+        "YOUTUBE_PRIVATE_VIDEO",
+        "YOUTUBE_VIDEO_UNAVAILABLE",
+        "YOUTUBE_REGION_RESTRICTED",
+        "YOUTUBE_RATE_LIMITED",
     }
-    if node_path:
-        ydl_opts["js_runtimes"] = {"node": {"path": node_path}}
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(canonical_url, download=False)
+    for idx, extra in enumerate(attempt_extras):
+        cap = _YtdlpCaptureLogger()
+        opts = build_yt_dlp_base_opts(capture_logger=cap, extra=extra)
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(canonical_url, download=False)
+            if info:
+                return info
+        except YouTubeExtractionError:
+            raise
+        except Exception as exc:
+            classified = classify_yt_error(exc, cap.warnings + cap.errors)
+            last_err = classified
+            logger.warning(
+                "YouTube analysis attempt %d failed for video_id=%s code=%s (%s)",
+                idx + 1,
+                video_id,
+                classified.code,
+                type(exc).__name__,
+            )
+            if classified.code in non_retryable:
+                raise classified from exc
+
+    if last_err:
+        raise last_err
+    raise YouTubeExtractionError(
+        code="YOUTUBE_EXTRACTION_FAILED",
+        title="YouTube Extraction Failed",
+        message="Could not extract metadata for this YouTube video.",
+        status_code=422,
+    )
+
+
+async def _analyze_youtube_video_impl(
+    req: AnalyzeRequest, video_id: str, canonical_url: str, cache_key: str
+) -> AnalyzeResponse:
+    loop = asyncio.get_running_loop()
+    info = await loop.run_in_executor(None, _extract_youtube_info_sync, canonical_url, video_id)
+    available_formats = _summarize_available_formats(info)
 
     title = info.get("title") or "Untitled YouTube Video"
     channel = info.get("channel") or info.get("uploader") or "YouTube Creator"
@@ -1168,6 +1617,7 @@ async def analyze_youtube_video(req: AnalyzeRequest) -> AnalyzeResponse:
         is_short=is_short,
         source_width=int(src_w) if src_w else None,
         source_height=int(src_h) if src_h else None,
+        available_formats=available_formats,
     )
     if not req.api_key:
         cache_set_json(cache_key, res.model_dump(), ttl_seconds=21600)

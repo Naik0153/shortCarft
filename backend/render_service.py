@@ -425,22 +425,18 @@ def _has_audio_stream(src_path: Path) -> bool:
 
 
 def _base_ydl_opts() -> dict:
-    opts: dict = {
-        "quiet": True,
-        "no_warnings": True,
-        "ffmpeg_location": str(BIN_DIR),
-        "merge_output_format": "mp4",
-        "overwrites": True,
-        "retries": 5,
-        "fragment_retries": 5,
-        "socket_timeout": 20,
-        "concurrent_fragment_downloads": 4,
-        "remote_components": {"ejs:github"},
-    }
-    node_path = shutil.which("node")
-    if node_path:
-        opts["js_runtimes"] = {"node": {"path": node_path}}
-    return opts
+    from youtube_service import build_yt_dlp_base_opts
+
+    return build_yt_dlp_base_opts(
+        extra={
+            "ffmpeg_location": str(BIN_DIR),
+            "merge_output_format": "mp4",
+            "overwrites": True,
+            "retries": 5,
+            "fragment_retries": 5,
+            "concurrent_fragment_downloads": 4,
+        }
+    )
 
 
 _INFLIGHT_PREVIEWS: Dict[str, asyncio.Task] = {}
@@ -989,10 +985,18 @@ def _render_short_sync(job_id: str, req: RenderRequest) -> None:
         job.thumbnail_url = final_thumb_url or None
         _sync_job_cache(job)
     except Exception as exc:
+        from youtube_service import YouTubeExtractionError, classify_yt_error
+        raw_err = str(exc)
+        if isinstance(exc, YouTubeExtractionError) or any(
+            m in raw_err.lower() for m in ("confirm you", "cookies", "403", "po token", "private video", "unavailable")
+        ):
+            safe_err = classify_yt_error(exc).message
+        else:
+            safe_err = raw_err
         job.status = "failed"
         job.progress = 0
         job.message = "Render failed."
-        job.error = str(exc)
+        job.error = safe_err
         _sync_job_cache(job)
 
 

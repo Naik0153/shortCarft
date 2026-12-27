@@ -500,8 +500,11 @@ async function importLinkUrl() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url }),
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Import failed");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data.title && data.detail ? `${data.title}: ${data.detail}` : (data.detail || "Import failed");
+      throw new Error(msg);
+    }
     addMediaAssetToProject({ ...data, source: "link" });
     addClipToTimeline(data);
     input.value = "";
