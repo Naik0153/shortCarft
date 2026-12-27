@@ -23,6 +23,9 @@
   }
 
   const origFetch = window.fetch.bind(window);
+  // Wake Render free-tier backend as soon as page opens
+  origFetch(API_BASE + "/api/health").catch(function () {});
+
   window.fetch = async function (input, init) {
     let target = input;
     if (typeof input === "string" && input.startsWith("/api/")) {
