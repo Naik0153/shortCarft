@@ -445,3 +445,7 @@ async def serve_shortsrank_render(filename: str, download: int = 0):
 
 if FRONTEND_DIR.exists():
     app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
+else:
+    @app.get("/")
+    async def backend_root():
+        return {"status": "ok", "service": "ShortCraft Backend", "health": "/api/health"}
