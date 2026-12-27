@@ -31,7 +31,19 @@
     if (typeof input === "string" && input.startsWith("/api/")) {
       target = API_BASE + input;
     }
-    const resp = await origFetch(target, init);
+    const isApi = typeof target === "string" && target.startsWith(API_BASE + "/api/");
+    let resp;
+    try {
+      resp = await origFetch(target, init);
+      if (isApi && (resp.status === 502 || resp.status === 503 || resp.status === 504)) {
+        await new Promise((r) => setTimeout(r, 1500));
+        resp = await origFetch(target, init);
+      }
+    } catch (err) {
+      if (!isApi || (init && init.signal && init.signal.aborted)) throw err;
+      await new Promise((r) => setTimeout(r, 1500));
+      resp = await origFetch(target, init);
+    }
     const origJson = resp.json.bind(resp);
     resp.json = async function () {
       const parsed = await origJson();
