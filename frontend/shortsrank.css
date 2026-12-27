@@ -1579,3 +1579,60 @@ html.dark .sr-word-chip.is-highlighted {
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 780px) {
+  .sr-topbar-inner {
+    padding: 8px 14px;
+    gap: 8px;
+  }
+  .sr-workspace {
+    padding: 10px;
+    gap: 10px;
+  }
+  .sr-left-pane,
+  .sr-center-pane,
+  .sr-right-pane {
+    min-width: 0;
+    max-height: none;
+    overflow: visible;
+  }
+  .sr-timeline-dock {
+    margin: 0 10px 12px;
+  }
+  .sr-tl-toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 560px) {
+  .sr-topbar-inner {
+    padding: 8px 10px;
+  }
+  .sr-brand-tag {
+    display: none;
+  }
+  .sr-topbar-right {
+    gap: 6px;
+  }
+  .sr-btn {
+    padding: 6px 9px;
+    font-size: 11.5px;
+  }
+  .sr-phone-frame {
+    width: 100%;
+    max-width: 280px;
+    height: auto;
+    aspect-ratio: 9 / 16;
+  }
+  .sr-transport {
+    max-width: 100%;
+  }
+  .sr-media-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sr-modal-card {
+    width: calc(100vw - 20px);
+    padding: 14px;
+  }
+}

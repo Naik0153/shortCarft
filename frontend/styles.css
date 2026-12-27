@@ -2778,3 +2778,57 @@ input[type="range"] {
     flex-wrap: wrap;
   }
 }
+
+/* Global & Downloader Responsive Media Queries (All Pages) */
+@media (max-width: 780px) {
+  .topbar-inner {
+    padding: 8px 16px;
+    gap: 10px;
+  }
+  .hero {
+    padding: 36px 16px 28px;
+  }
+  .dl-shell,
+  .rv-section {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar-inner {
+    padding: 8px 12px;
+  }
+  .brand-tag {
+    display: none;
+  }
+  .topbar-actions {
+    gap: 6px;
+  }
+  .topbar-actions .btn {
+    padding: 7px 10px;
+    font-size: 0.78rem;
+  }
+  .hero-copy h1 {
+    font-size: clamp(1.65rem, 7vw, 2.15rem);
+  }
+  .hero-form-card {
+    padding: 12px;
+  }
+  .dl-result-card {
+    padding: 14px;
+  }
+  .dl-result-head img {
+    width: 100%;
+    height: auto;
+    max-height: 180px;
+  }
+  .dl-images-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+  .rv-footer-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+}
