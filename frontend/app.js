@@ -1327,12 +1327,147 @@ function buildRenderPayload(clip) {
   };
 }
 
+async function applyAnalysisData(data) {
+  state.analysis = data;
+  state.previewCache.clear();
+  state.style.language = data.source_language || "en";
+  el("captionLanguageSelect").value = state.style.language;
+
+  if (data.is_short) {
+    state.style.layout = "original";
+    state.style.frame_zoom = 1.0;
+    state.style.crop_x_offset = 0.5;
+    state.style.crop_y_offset = 0.5;
+    state.style.hook_zoom = false;
+    state.style.motion_pulse = false;
+    document.querySelectorAll("#layoutControl .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.layout === "original");
+    });
+    if (el("frameZoomSlider")) el("frameZoomSlider").value = "1.0";
+    if (el("cropOffsetSlider")) el("cropOffsetSlider").value = "0.5";
+    if (el("cropOffsetVal")) el("cropOffsetVal").textContent = "50%";
+    if (el("cropYOffsetSlider")) el("cropYOffsetSlider").value = "0.5";
+    if (el("cropYOffsetVal")) el("cropYOffsetVal").textContent = "50%";
+    if (el("hookZoomToggle")) el("hookZoomToggle").checked = false;
+    if (el("motionPulseToggle")) el("motionPulseToggle").checked = false;
+  }
+
+  const handleClean = (data.channel || "Creator").replace(/\s+/g, "");
+  const defaultCredit = data.youtube_url && data.youtube_url.startsWith("local://")
+    ? "Made with ShortCraft"
+    : `Source: @${handleClean}`;
+  el("creditInput").value = defaultCredit;
+  state.style.credit_text = defaultCredit;
+
+  el("sourceThumb").src = data.thumbnail || "";
+  el("sourceTitle").textContent = data.title;
+  el("sourceChannel").textContent = data.channel;
+  el("sourceDurationBadge").textContent = fmtTime(data.duration);
+  const modeMap = {
+    "heuristic+heatmap": "Smart Hook Finder",
+    "sequential-split": "Sequential Parts",
+    "full-short": "Full Short",
+    "upload-smart-split": "Uploaded Video Clips",
+  };
+  el("analysisModeBadge").textContent = modeMap[data.analysis_mode] || data.analysis_mode;
+
+  const orderChoice = el("clipOrderSelect").value;
+  el("clipSortToggle").value =
+    orderChoice === "chronological" || orderChoice === "sequential"
+      ? "timeline"
+      : orderChoice === "heatmap"
+      ? "heatmap"
+      : "score";
+
+  el("heatmapBadge").classList.toggle("hidden", !data.has_heatmap);
+  el("noticeText").textContent = data.notice || "";
+
+  const licBadge = el("licenseBadge");
+  if (data.is_creative_commons) {
+    licBadge.textContent = data.youtube_url?.startsWith("local://") ? "Uploaded Video" : "Creative Commons (Attribution)";
+    licBadge.className = "badge badge-emerald";
+    el("licenseAdviceText").textContent = data.youtube_url?.startsWith("local://")
+      ? "Uploaded video ready for 4K vertical framing, captions, hook banners, and export."
+      : "This video uses a Creative Commons license. Keep the source credit enabled to attribute the original creator.";
+  } else {
+    licBadge.textContent = "Standard License — Add Commentary & Credit";
+    licBadge.className = "badge badge-amber";
+    el("licenseAdviceText").textContent =
+      "This video carries a Standard YouTube License. To stay safe from copyright claims, only use clips you have permission for or add your own commentary/review and visible credit.";
+  }
+
+  el("studioWorkspace").classList.remove("hidden");
+  updateOverlayStyling();
+
+  if (data.clips && data.clips.length) {
+    await selectClip(data.clips[0]);
+  } else {
+    renderClipCards();
+    drawHeatmap();
+  }
+}
+
+async function handleStudioVideoUpload(file) {
+  if (!file) return;
+  const errBanner = el("analyzeError");
+  const progBanner = el("analyzeProgress");
+  const btn = el("analyzeBtn");
+  const upBtn = el("uploadVideoBtn");
+
+  errBanner.classList.add("hidden");
+  progBanner.classList.remove("hidden");
+  btn.disabled = true;
+  if (upBtn) upBtn.disabled = true;
+
+  try {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("clip_length_pref", el("lengthPref").value);
+    fd.append("max_clips", el("maxClips").value);
+    fd.append("clip_order", el("clipOrderSelect").value);
+    const topic = el("topicFilter").value.trim();
+    if (topic) fd.append("topic_filter", topic);
+
+    const resp = await apiFetch("/api/upload-video", { method: "POST", body: fd });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(formatApiError(data, "Video upload failed"));
+    await applyAnalysisData(data);
+  } catch (err) {
+    errBanner.textContent = err.message || "Could not process that uploaded video.";
+    errBanner.classList.remove("hidden");
+  } finally {
+    progBanner.classList.add("hidden");
+    btn.disabled = false;
+    if (upBtn) upBtn.disabled = false;
+  }
+}
+
 function initAnalyzeForm() {
+  const uploadInput = el("studioVideoUploadInput");
+  const uploadBtn = el("uploadVideoBtn");
+  if (uploadBtn && uploadInput) {
+    uploadBtn.addEventListener("click", () => uploadInput.click());
+    uploadInput.addEventListener("change", async () => {
+      const f = uploadInput.files?.[0];
+      if (f) await handleStudioVideoUpload(f);
+      uploadInput.value = "";
+    });
+  }
+
+  document.querySelectorAll('[data-preset-action="upload"]').forEach((pill) => {
+    pill.addEventListener("click", () => uploadInput?.click());
+  });
+
   el("analyzeForm").addEventListener("submit", async (e) => {
     e.preventDefault();
 
     const url = el("youtubeUrlInput").value.trim();
-    if (!url) return;
+    if (!url) {
+      const errBanner = el("analyzeError");
+      errBanner.textContent = "Paste a YouTube link or click Upload Video to load your own video file.";
+      errBanner.classList.remove("hidden");
+      return;
+    }
 
     const errBanner = el("analyzeError");
     const progBanner = el("analyzeProgress");
@@ -1359,79 +1494,7 @@ function initAnalyzeForm() {
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(formatApiError(data, "Analysis failed"));
-
-      state.analysis = data;
-      state.previewCache.clear();
-      state.style.language = data.source_language || "en";
-      el("captionLanguageSelect").value = state.style.language;
-
-      if (data.is_short) {
-        state.style.layout = "original";
-        state.style.frame_zoom = 1.0;
-        state.style.crop_x_offset = 0.5;
-        state.style.crop_y_offset = 0.5;
-        state.style.hook_zoom = false;
-        state.style.motion_pulse = false;
-        document.querySelectorAll("#layoutControl .seg-btn").forEach((b) => {
-          b.classList.toggle("active", b.dataset.layout === "original");
-        });
-        if (el("frameZoomSlider")) el("frameZoomSlider").value = "1.0";
-        if (el("cropOffsetSlider")) el("cropOffsetSlider").value = "0.5";
-        if (el("cropOffsetVal")) el("cropOffsetVal").textContent = "50%";
-        if (el("cropYOffsetSlider")) el("cropYOffsetSlider").value = "0.5";
-        if (el("cropYOffsetVal")) el("cropYOffsetVal").textContent = "50%";
-        if (el("hookZoomToggle")) el("hookZoomToggle").checked = false;
-        if (el("motionPulseToggle")) el("motionPulseToggle").checked = false;
-      }
-
-      const handleClean = (data.channel || "Creator").replace(/\s+/g, "");
-      const defaultCredit = `Source: @${handleClean}`;
-      el("creditInput").value = defaultCredit;
-      state.style.credit_text = defaultCredit;
-
-      el("sourceThumb").src = data.thumbnail;
-      el("sourceTitle").textContent = data.title;
-      el("sourceChannel").textContent = data.channel;
-      el("sourceDurationBadge").textContent = fmtTime(data.duration);
-      const modeMap = {
-        "heuristic+heatmap": "Smart Hook Finder",
-        "sequential-split": "Sequential Parts",
-      };
-      el("analysisModeBadge").textContent = modeMap[data.analysis_mode] || data.analysis_mode;
-
-      const orderChoice = el("clipOrderSelect").value;
-      el("clipSortToggle").value =
-        orderChoice === "chronological" || orderChoice === "sequential"
-          ? "timeline"
-          : orderChoice === "heatmap"
-          ? "heatmap"
-          : "score";
-
-      el("heatmapBadge").classList.toggle("hidden", !data.has_heatmap);
-      el("noticeText").textContent = data.notice || "";
-
-      const licBadge = el("licenseBadge");
-      if (data.is_creative_commons) {
-        licBadge.textContent = "Creative Commons (Attribution)";
-        licBadge.className = "badge badge-emerald";
-        el("licenseAdviceText").textContent =
-          "This video uses a Creative Commons license. Keep the source credit enabled to attribute the original creator.";
-      } else {
-        licBadge.textContent = "Standard License — Add Commentary & Credit";
-        licBadge.className = "badge badge-amber";
-        el("licenseAdviceText").textContent =
-          "This video carries a Standard YouTube License. To stay safe from copyright claims, only use clips you have permission for or add your own commentary/review and visible credit.";
-      }
-
-      el("studioWorkspace").classList.remove("hidden");
-      updateOverlayStyling();
-
-      if (data.clips && data.clips.length) {
-        await selectClip(data.clips[0]);
-      } else {
-        renderClipCards();
-        drawHeatmap();
-      }
+      await applyAnalysisData(data);
     } catch (err) {
       errBanner.textContent = err.message || "Could not read that YouTube link.";
       errBanner.classList.remove("hidden");

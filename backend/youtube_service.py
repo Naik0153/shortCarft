@@ -1366,6 +1366,83 @@ def _summarize_available_formats(info: Dict[str, Any]) -> List[Dict[str, Any]]:
     return summary
 
 
+def analyze_uploaded_video(
+    video_id: str,
+    title: str,
+    duration: float,
+    width: Optional[int],
+    height: Optional[int],
+    thumbnail_url: str,
+    clip_length_pref: str = "60s",
+    max_clips: int = 5,
+    clip_order: str = "virality",
+    topic_filter: Optional[str] = None,
+) -> AnalyzeResponse:
+    """Build AnalyzeResponse clips and metadata for a locally uploaded video file."""
+    is_short = bool(width and height and int(height) > int(width) and duration <= 180.0)
+    req = AnalyzeRequest(
+        url=f"local://upload/{video_id}",
+        clip_length_pref=clip_length_pref if clip_length_pref in ("60s", "auto", "short", "medium", "long") else "60s",
+        max_clips=max(1, min(10, int(max_clips or 5))),
+        clip_order=clip_order if clip_order in ("virality", "chronological", "sequential", "heatmap") else "virality",
+        topic_filter=topic_filter,
+    )
+    segments: List[TranscriptSegment] = []
+    heatmap: List[HeatmapPoint] = []
+
+    if is_short and duration > 1.0:
+        full_end = round(duration, 2)
+        full_title = (title or "Uploaded Vertical Short")[:64]
+        hook_line = full_title[:54]
+        clips = [
+            ClipCandidate(
+                id="clip_1",
+                title=full_title,
+                hook_line=hook_line,
+                start=0.0,
+                end=full_end,
+                duration=full_end,
+                virality_score=90,
+                breakdown=ViralityBreakdown(hook=88, flow=92, engagement=90, trend=88),
+                reason="Uploaded vertical video kept at its full original duration (no auto-trimming).",
+                tags=["Uploaded Video", "Full Short"],
+                transcript=[],
+                heatmap_peak=0.0,
+                social_kit=_build_social_kit(full_title, hook_line, full_title, topic_filter),
+            )
+        ]
+        analysis_mode = "full-short"
+    elif req.clip_order == "sequential":
+        clips = _sequential_divide_clips(segments, heatmap, duration, req)
+        analysis_mode = "sequential-split"
+    else:
+        clips = _heuristic_score_clips(segments, heatmap, duration, req)
+        clips = _apply_clip_order(clips, req.clip_order)
+        analysis_mode = "upload-smart-split"
+
+    return AnalyzeResponse(
+        video_id=video_id,
+        youtube_url=f"local://upload/{video_id}",
+        title=title or "Uploaded Video",
+        channel="Uploaded File",
+        duration=duration,
+        thumbnail=thumbnail_url,
+        license="Uploaded Media (User Owned / Authorized)",
+        is_creative_commons=True,
+        source_language="en",
+        available_languages=SUPPORTED_CAPTION_LANGUAGES,
+        analysis_mode=analysis_mode,
+        has_transcript=False,
+        has_heatmap=False,
+        heatmap=[],
+        clips=clips,
+        notice="Video uploaded directly! Trim timestamps, add custom captions, hook banners, zoom/pan, and export in 4K.",
+        is_short=is_short,
+        source_width=width,
+        source_height=height,
+    )
+
+
 async def analyze_youtube_video(req: AnalyzeRequest) -> AnalyzeResponse:
     video_id, canonical_url = validate_youtube_url(req.url)
 

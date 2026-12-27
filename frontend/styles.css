@@ -2647,3 +2647,134 @@ input[type="range"] {
     align-items: stretch;
   }
 }
+
+/* Shorts Studio Upload Action & Scoped Responsive Media Queries */
+.studio-page .url-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.studio-page .studio-upload-btn {
+  white-space: nowrap;
+}
+
+@media (max-width: 1180px) {
+  .studio-page .studio-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .studio-page .inspector-panel {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 900px) {
+  .studio-page .source-strip {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+  .studio-page .heatmap-wrap {
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+  }
+  .studio-page .studio-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 780px) {
+  .studio-page .topbar-inner {
+    padding: 8px 16px;
+    gap: 10px;
+  }
+  .studio-page .hero {
+    padding: 36px 16px 28px;
+  }
+  .studio-page .studio {
+    padding: 0 14px 48px;
+  }
+  .studio-page .url-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .studio-page .url-actions {
+    width: 100%;
+  }
+  .studio-page .url-actions .btn {
+    flex: 1 1 0;
+  }
+  .studio-page .ingest-options {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .studio-page .topbar-inner {
+    padding: 8px 12px;
+  }
+  .studio-page .brand-tag {
+    display: none;
+  }
+  .studio-page .topbar-actions {
+    gap: 6px;
+  }
+  .studio-page .topbar-actions .btn {
+    padding: 7px 10px;
+    font-size: 0.78rem;
+  }
+  .studio-page .hero-copy h1 {
+    font-size: clamp(1.65rem, 7vw, 2.15rem);
+  }
+  .studio-page .hero-form-card {
+    padding: 12px;
+  }
+  .studio-page .url-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .studio-page .ingest-options {
+    grid-template-columns: 1fr;
+  }
+  .studio-page .source-meta {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .studio-page .source-meta img {
+    width: 100%;
+    height: auto;
+    max-height: 160px;
+  }
+  .studio-page .heatmap-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .studio-page .notice-inline {
+    text-align: left;
+  }
+  .studio-page .panel {
+    min-width: 0;
+    padding: 13px;
+  }
+  .studio-page .phone-frame {
+    width: 100%;
+    max-width: 310px;
+  }
+  .studio-page .preview-topbar {
+    flex-wrap: wrap;
+  }
+  .studio-page .mini-bars {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .studio-page .trim-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .studio-page .trim-grid .btn {
+    grid-column: 1 / -1;
+  }
+  .studio-page .tx-row {
+    flex-wrap: wrap;
+  }
+}

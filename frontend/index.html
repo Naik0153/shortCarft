@@ -17,7 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Anton&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css?v=10" />
 </head>
-<body>
+<body class="studio-page">
   <div class="app-shell">
     <!-- RedVid-Style Clean Matte Header -->
     <header class="topbar">
@@ -65,8 +65,8 @@
       <div class="hero-glow" aria-hidden="true"></div>
       <div class="hero-inner">
         <div class="hero-copy">
-          <h1>YouTube to <span class="brand-accent">4K Shorts</span></h1>
-          <p>Paste any YouTube URL to extract viral 60s moments, translate captions into 19 languages, frame zoom/pan live, and export 4K UHD MP4s.</p>
+          <h1>YouTube &amp; Video to <span class="brand-accent">4K Shorts</span></h1>
+          <p>Paste a YouTube URL or upload your own video file to extract viral 60s moments, translate captions into 19 languages, frame zoom/pan live, and export 4K UHD MP4s.</p>
         </div>
 
         <form class="hero-form-card" id="analyzeForm">
@@ -79,18 +79,28 @@
               <input
                 type="text"
                 id="youtubeUrlInput"
-                placeholder="Paste YouTube link here (watch, shorts, live, youtu.be, or ID)..."
-                required
+                placeholder="Paste YouTube link here (watch, shorts, live, youtu.be) or upload a video..."
               />
               <button class="paste-btn" id="pasteUrlBtn" type="button" title="Paste from clipboard">Paste</button>
             </div>
-            <button class="btn btn-primary btn-lg" id="analyzeBtn" type="submit">
-              <span class="btn-label">Craft Shorts</span>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-                <path d="M5 12h14"></path>
-                <path d="m12 5 7 7-7 7"></path>
-              </svg>
-            </button>
+            <div class="url-actions">
+              <input type="file" id="studioVideoUploadInput" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.webm,.mkv" class="hidden" />
+              <button class="btn btn-secondary btn-lg studio-upload-btn" id="uploadVideoBtn" type="button" title="Upload an MP4, MOV, WebM, or MKV video file">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+                <span>Upload Video</span>
+              </button>
+              <button class="btn btn-primary btn-lg" id="analyzeBtn" type="submit">
+                <span class="btn-label">Craft Shorts</span>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                  <path d="M5 12h14"></path>
+                  <path d="m12 5 7 7-7 7"></path>
+                </svg>
+              </button>
+            </div>
           </div>
 
           <div class="ingest-options">
@@ -142,6 +152,7 @@
           <button type="button" class="platform-pill" data-preset-action="mode-live">Live Streams</button>
           <button type="button" class="platform-pill" data-preset-action="res-4k">4K UHD (2160×3840)</button>
           <button type="button" class="platform-pill" data-preset-action="res-1080p">1080p Fast GPU</button>
+          <button type="button" class="platform-pill" data-preset-action="upload">Upload Video File</button>
           <button type="button" class="platform-pill" data-preset-action="sample">Try Sample Link</button>
         </div>
 

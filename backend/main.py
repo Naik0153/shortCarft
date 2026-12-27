@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -32,6 +32,7 @@ from render_service import (
     RENDERS_DIR,
     THUMBS_DIR,
     get_job_status,
+    ingest_uploaded_video_sync,
     prepare_preview_clip,
     save_uploaded_audio,
     start_batch_render_jobs,
@@ -40,6 +41,7 @@ from render_service import (
 from storage_service import is_r2_configured
 from youtube_service import (
     YouTubeExtractionError,
+    analyze_uploaded_video,
     analyze_youtube_video,
     detect_yt_js_environment,
     translate_transcript_segments,
@@ -172,6 +174,38 @@ async def api_analyze(req: AnalyzeRequest, request: Request):
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception:
         raise HTTPException(status_code=500, detail="Failed to analyze YouTube video. Please try again shortly.")
+
+
+@app.post("/api/upload-video")
+async def api_upload_video(
+    request: Request,
+    file: UploadFile = File(...),
+    clip_length_pref: str = Form("60s"),
+    max_clips: int = Form(5),
+    clip_order: str = Form("virality"),
+    topic_filter: Optional[str] = Form(None),
+):
+    check_rate_limit(f"upload_video:{_client_ip(request)}", max_requests=15, window_seconds=60)
+    content = await file.read()
+    try:
+        meta = await asyncio.to_thread(ingest_uploaded_video_sync, file.filename or "upload.mp4", content)
+        analysis = analyze_uploaded_video(
+            video_id=meta["video_id"],
+            title=meta["title"],
+            duration=meta["duration"],
+            width=meta["width"],
+            height=meta["height"],
+            thumbnail_url=meta["thumbnail_url"],
+            clip_length_pref=clip_length_pref,
+            max_clips=max_clips,
+            clip_order=clip_order,
+            topic_filter=topic_filter,
+        )
+        return analysis.model_dump()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to process uploaded video file.")
 
 
 @app.post("/api/translate-captions")

@@ -442,6 +442,73 @@ def _base_ydl_opts() -> dict:
 _INFLIGHT_PREVIEWS: Dict[str, asyncio.Task] = {}
 
 
+def ingest_uploaded_video_sync(orig_filename: str, content: bytes) -> Dict[str, Any]:
+    """Save/normalize an uploaded video file to CLIPS_DIR/{video_id}_full.mp4 and extract metadata + thumb."""
+    ext = Path(orig_filename or "upload.mp4").suffix.lower()
+    if ext not in (".mp4", ".mov", ".webm", ".mkv", ".m4v"):
+        raise ValueError("Unsupported video format. Upload an MP4, MOV, WebM, or MKV file.")
+    if not content or len(content) < 1024:
+        raise ValueError("Uploaded video file is empty or too small.")
+    max_bytes = 500 * 1024 * 1024
+    if len(content) > max_bytes:
+        raise ValueError("Uploaded video exceeds the 500 MB limit.")
+
+    video_id = f"up_{uuid.uuid4().hex[:10]}"
+    raw_path = CLIPS_DIR / f".raw_{video_id}{ext}"
+    full_path = CLIPS_DIR / f"{video_id}_full.mp4"
+    thumb_path = THUMBS_DIR / f"{video_id}_thumb.jpg"
+
+    raw_path.write_bytes(content)
+    try:
+        if ext == ".mp4":
+            raw_path.replace(full_path)
+        else:
+            proc = subprocess.run(
+                [
+                    FFMPEG_EXE, "-y", "-i", str(raw_path),
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                    "-movflags", "+faststart", str(full_path),
+                ],
+                capture_output=True, text=True, timeout=240,
+            )
+            if proc.returncode != 0 or not full_path.exists() or full_path.stat().st_size < 1024:
+                raise ValueError("Could not process that uploaded video file. Please try an MP4 file.")
+    finally:
+        raw_path.unlink(missing_ok=True)
+
+    probe = subprocess.run([FFMPEG_EXE, "-i", str(full_path)], capture_output=True, text=True, timeout=20)
+    stderr = probe.stderr or ""
+    duration = 0.0
+    m_dur = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", stderr)
+    if m_dur:
+        duration = int(m_dur.group(1)) * 3600 + int(m_dur.group(2)) * 60 + float(m_dur.group(3))
+    width: Optional[int] = None
+    height: Optional[int] = None
+    m_dim = re.search(r"Video:.*?,\s*(\d{2,5})x(\d{2,5})(?:\s|,|\[)", stderr)
+    if m_dim:
+        width = int(m_dim.group(1))
+        height = int(m_dim.group(2))
+    if duration < 1.0:
+        full_path.unlink(missing_ok=True)
+        raise ValueError("Uploaded video is too short (must be at least 1 second).")
+
+    seek_t = min(1.0, max(0.0, duration * 0.2))
+    subprocess.run(
+        [FFMPEG_EXE, "-y", "-ss", f"{seek_t:.2f}", "-i", str(full_path), "-vframes", "1", "-q:v", "3", str(thumb_path)],
+        capture_output=True, text=True, timeout=20,
+    )
+
+    return {
+        "video_id": video_id,
+        "title": Path(orig_filename or "Uploaded Video").stem[:80] or "Uploaded Video",
+        "duration": round(duration, 2),
+        "width": width,
+        "height": height,
+        "thumbnail_url": f"/api/media/thumbs/{thumb_path.name}" if thumb_path.exists() else "",
+    }
+
+
 def _download_clip_segment_sync(
     video_id: str, youtube_url: str, start: float, end: float, for_preview: bool = False
 ) -> Path:
@@ -455,6 +522,8 @@ def _download_clip_segment_sync(
         return hq_path
     if full_path.exists() and full_path.stat().st_size > 10_000:
         return full_path
+    if (youtube_url or "").startswith("local://"):
+        raise ValueError("Uploaded video file is no longer in temporary storage. Please upload the video again.")
 
     prefix = "prevsrc_" if for_preview else ""
     target_path = CLIPS_DIR / f"{prefix}{video_id}_{int(s_buf)}_{int(e_buf)}.mp4"
