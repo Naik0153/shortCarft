@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
+    { "source": "/api/:path*", "destination": "https://shortcraft.onrender.com/api/:path*" },
     { "source": "/shortsrank", "destination": "/shortsrank.html" },
     { "source": "/studio", "destination": "/shortsrank.html" },
     { "source": "/downloader", "destination": "/downloader.html" },
