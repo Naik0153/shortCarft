@@ -1065,6 +1065,18 @@ _JS_ENV_LOCK = threading.Lock()
 _JS_ENV_LOGGED = False
 _ANALYZE_LOCK = threading.Lock()
 _INFLIGHT_ANALYZE: Dict[str, asyncio.Future] = {}
+_EXTRACT_SEMAPHORE: Optional[asyncio.Semaphore] = None
+_EXTRACT_SEM_LOOP: Optional[asyncio.AbstractEventLoop] = None
+
+
+def _get_extract_semaphore() -> asyncio.Semaphore:
+    """Return a bounded concurrency semaphore bound to the active event loop."""
+    global _EXTRACT_SEMAPHORE, _EXTRACT_SEM_LOOP
+    loop = asyncio.get_running_loop()
+    if _EXTRACT_SEMAPHORE is None or _EXTRACT_SEM_LOOP is not loop:
+        _EXTRACT_SEMAPHORE = asyncio.Semaphore(3)
+        _EXTRACT_SEM_LOOP = loop
+    return _EXTRACT_SEMAPHORE
 
 
 def detect_yt_js_environment() -> Dict[str, Any]:
@@ -1522,6 +1534,7 @@ def _extract_youtube_info_sync(canonical_url: str, video_id: str) -> Dict[str, A
 
     last_err: Optional[YouTubeExtractionError] = None
     non_retryable = {
+        "YOUTUBE_BOT_VERIFICATION_REQUIRED",
         "YOUTUBE_PRIVATE_VIDEO",
         "YOUTUBE_VIDEO_UNAVAILABLE",
         "YOUTUBE_REGION_RESTRICTED",
@@ -1564,8 +1577,43 @@ def _extract_youtube_info_sync(canonical_url: str, video_id: str) -> Dict[str, A
 async def _analyze_youtube_video_impl(
     req: AnalyzeRequest, video_id: str, canonical_url: str, cache_key: str
 ) -> AnalyzeResponse:
+    worker_url = (os.getenv("YOUTUBE_FETCH_WORKER_URL") or "").strip().rstrip("/")
+    worker_token = (os.getenv("YOUTUBE_FETCH_WORKER_TOKEN") or "").strip()
+    if worker_url and worker_token and not req.api_key:
+        async with _get_extract_semaphore():
+            try:
+                async with httpx.AsyncClient(timeout=35.0) as client:
+                    wr = await client.post(
+                        f"{worker_url}/worker/analyze",
+                        headers={"Authorization": f"Bearer {worker_token}"},
+                        json=req.model_dump(),
+                    )
+                if wr.status_code == 200:
+                    data = wr.json()
+                    res_w = AnalyzeResponse(**data)
+                    cache_set_json(cache_key, res_w.model_dump(), ttl_seconds=21600)
+                    return res_w
+                err_body = wr.json() if wr.headers.get("content-type", "").startswith("application/json") else {}
+                raise YouTubeExtractionError(
+                    code=err_body.get("error_code") or "YOUTUBE_EXTRACTION_FAILED",
+                    title=err_body.get("title") or "YouTube Extraction Failed",
+                    message=err_body.get("detail") or "Could not extract this YouTube video from the fetch worker.",
+                    status_code=wr.status_code if wr.status_code in (403, 404, 422, 429, 503) else 422,
+                )
+            except YouTubeExtractionError:
+                raise
+            except Exception as exc:
+                logger.warning("Fetch worker request failed for video_id=%s: %s", video_id, type(exc).__name__)
+                raise YouTubeExtractionError(
+                    code="YOUTUBE_NETWORK_ERROR",
+                    title="Fetch Worker Unavailable",
+                    message="Could not reach the dedicated fetch worker right now. Try again or upload your own video.",
+                    status_code=503,
+                ) from exc
+
     loop = asyncio.get_running_loop()
-    info = await loop.run_in_executor(None, _extract_youtube_info_sync, canonical_url, video_id)
+    async with _get_extract_semaphore():
+        info = await loop.run_in_executor(None, _extract_youtube_info_sync, canonical_url, video_id)
     available_formats = _summarize_available_formats(info)
 
     title = info.get("title") or "Untitled YouTube Video"

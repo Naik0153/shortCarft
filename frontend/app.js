@@ -1496,7 +1496,16 @@ function initAnalyzeForm() {
       if (!resp.ok) throw new Error(formatApiError(data, "Analysis failed"));
       await applyAnalysisData(data);
     } catch (err) {
-      errBanner.textContent = err.message || "Could not read that YouTube link.";
+      errBanner.innerHTML = "";
+      const msgSpan = document.createElement("span");
+      msgSpan.textContent = err.message || "Could not read that YouTube link.";
+      errBanner.appendChild(msgSpan);
+      const fallbackBtn = document.createElement("button");
+      fallbackBtn.type = "button";
+      fallbackBtn.className = "btn btn-secondary btn-sm error-upload-btn";
+      fallbackBtn.textContent = "Upload Video Instead";
+      fallbackBtn.addEventListener("click", () => el("studioVideoUploadInput")?.click());
+      errBanner.appendChild(fallbackBtn);
       errBanner.classList.remove("hidden");
     } finally {
       progBanner.classList.add("hidden");

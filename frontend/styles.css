@@ -2660,6 +2660,18 @@ input[type="range"] {
   white-space: nowrap;
 }
 
+.studio-page #analyzeError:not(.hidden) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.studio-page .error-upload-btn {
+  flex-shrink: 0;
+}
+
 @media (max-width: 1180px) {
   .studio-page .studio-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
